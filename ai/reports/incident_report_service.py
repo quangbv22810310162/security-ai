@@ -11,6 +11,8 @@ class IncidentReportService:
 
         return {
             "generated_at": time.time(),
+            "camera_id": state.camera_id,
+            "camera_name": state.camera_name,
             "overall_risk": state.officer.get("risk_level"),
             "summary": state.officer.get("summary"),
             "recommendation": state.officer.get("recommendation"),

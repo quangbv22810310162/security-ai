@@ -13,3 +13,5 @@ class SecurityState:
     officer: Dict[str, Any]
     timeline: List[Dict[str, Any]]
     snapshot_path: Optional[str] = None
+    camera_id: Optional[str] = None
+    camera_name: Optional[str] = None

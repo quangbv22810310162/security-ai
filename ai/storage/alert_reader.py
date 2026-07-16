@@ -1,3 +1,5 @@
+from sqlalchemy import desc, func, select
+
 from storage.database import Database
 
 
@@ -6,31 +8,38 @@ class AlertReader:
     def __init__(self):
         self.database = Database()
 
-    def get_latest(self, limit=20):
-        cursor = self.database.connection.cursor()
-
-        cursor.execute(
-            """
-            SELECT
-                id,
-                tracker_id,
-                object_type,
-                risk_level,
-                score,
-                reason,
-                timestamp
-            FROM alerts
-            ORDER BY id DESC
-            LIMIT ?
-            """,
-            (limit,)
+    def get_latest(self, limit=20, camera_id=None):
+        table = self.database.alerts
+        statement = select(
+            table.c.id,
+            table.c.tracker_id,
+            table.c.object_type,
+            table.c.risk_level,
+            table.c.score,
+            table.c.reason,
+            table.c.timestamp,
+            table.c.status,
+            table.c.camera_id
         )
 
-        return cursor.fetchall()
+        if camera_id:
+            statement = statement.where(
+                table.c.camera_id == camera_id
+            )
 
-    def count_all(self):
-        cursor = self.database.connection.cursor()
+        statement = statement.order_by(desc(table.c.id)).limit(limit)
 
-        cursor.execute("SELECT COUNT(*) FROM alerts")
+        with self.database.engine.connect() as connection:
+            return connection.execute(statement).fetchall()
 
-        return cursor.fetchone()[0]
+    def count_all(self, camera_id=None):
+        table = self.database.alerts
+        statement = select(func.count()).select_from(table)
+
+        if camera_id:
+            statement = statement.where(
+                table.c.camera_id == camera_id
+            )
+
+        with self.database.engine.connect() as connection:
+            return connection.execute(statement).scalar_one()

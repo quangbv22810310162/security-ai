@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Compile Python
+        run: python -m compileall -q ai backend
+      - name: Validate PWA assets
+        run: |
+          python -m json.tool ai/api/static/manifest.webmanifest > /dev/null
+          node --check ai/api/static/service-worker.js
+      - name: Validate Docker Compose
+        env:
+          POSTGRES_PASSWORD: ci-password
+          AUTH_PASSWORD: ci-password
+          AUTH_SECRET: ci-secret-with-more-than-32-characters
+          SECURITY_AI_DOMAIN: security-ai.example.com
+        run: docker compose config --quiet

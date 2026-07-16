@@ -9,7 +9,8 @@ from settings.app_settings import AppSettings
 
 class Camera:
 
-    def __init__(self, source=None):
+    def __init__(self, source=None, name=None):
+        self.name = name or AppSettings.CAMERA_NAME
         self.source = self._normalize_source(
             AppSettings.CAMERA_SOURCE
             if source is None
@@ -130,7 +131,7 @@ class Camera:
 
     def status(self):
         return {
-            "name": AppSettings.CAMERA_NAME,
+            "name": self.name,
             "source": self.display_source,
             "connected": self.connected,
             "last_frame_at": self.last_frame_at,

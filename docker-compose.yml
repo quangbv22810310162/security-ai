@@ -1,0 +1,78 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: security_ai
+      POSTGRES_USER: security_ai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U security_ai -d security_ai"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://security_ai:${POSTGRES_PASSWORD}@postgres:5432/security_ai
+      MODEL_PATH: /models/yolo11m.pt
+      CAMERA_ID: ${CAMERA_ID:-camera-01}
+      CAMERA_NAME: ${CAMERA_NAME:-Camera 01}
+      CAMERA_SOURCE: ${CAMERA_SOURCE:-0}
+      CAMERAS_JSON: ${CAMERAS_JSON:-}
+      CAMERA_USE_FFMPEG: "true"
+      PROCESS_FPS: ${PROCESS_FPS:-10}
+      RECORDING_ENABLED: ${RECORDING_ENABLED:-true}
+      SNAPSHOT_ENABLED: ${SNAPSHOT_ENABLED:-true}
+      AUTH_ENABLED: "true"
+      AUTH_USERNAME: ${AUTH_USERNAME:-admin}
+      AUTH_PASSWORD: ${AUTH_PASSWORD:?AUTH_PASSWORD is required}
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
+      AUTH_COOKIE_SECURE: "true"
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434/api/generate}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:3b}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    volumes:
+      - ./ai/yolo11m.pt:/models/yolo11m.pt:ro
+      - ./ai/recordings:/app/ai/recordings
+      - ./ai/snapshots:/app/ai/snapshots
+      - ./exports:/app/exports
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 15s
+      timeout: 8s
+      retries: 10
+      start_period: 60s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      SECURITY_AI_DOMAIN: ${SECURITY_AI_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:

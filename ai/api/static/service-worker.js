@@ -1,4 +1,4 @@
-const CACHE_NAME = "security-ai-shell-v1";
+const CACHE_NAME = "security-ai-shell-v3";
 const APP_SHELL = [
   "/dashboard",
   "/manifest.webmanifest",
@@ -35,6 +35,8 @@ self.addEventListener("fetch", event => {
     "/video_feed",
     "/state",
     "/health",
+    "/auth",
+    "/cameras",
     "/ws",
     "/alerts",
     "/analytics",

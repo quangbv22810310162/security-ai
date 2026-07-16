@@ -12,7 +12,8 @@ class RecordingService:
         self,
         fps: int = 15,
         segment_seconds: int = 300,
-        retention_days: int = 7
+        retention_days: int = 7,
+        camera_id: str | None = None
     ):
         self.fps = fps
         self.segment_seconds = segment_seconds
@@ -22,6 +23,10 @@ class RecordingService:
             Path(__file__).resolve().parents[1]
             / "recordings"
         )
+
+        if camera_id:
+            self.base_dir = self.base_dir / camera_id
+
         self.base_dir.mkdir(parents=True, exist_ok=True)
 
         self.process = None

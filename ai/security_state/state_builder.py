@@ -14,7 +14,9 @@ class StateBuilder:
         decisions,
         officer_response,
         timeline_items=None,
-        snapshot_path=None
+        snapshot_path=None,
+        camera_id=None,
+        camera_name=None
     ):
         risk_by_id = {
             risk.tracker_id: risk
@@ -137,5 +139,7 @@ class StateBuilder:
             decisions=decision_items,
             officer=officer,
             timeline=timeline,
-            snapshot_path=snapshot_path
+            snapshot_path=snapshot_path,
+            camera_id=camera_id,
+            camera_name=camera_name
         )

@@ -8,6 +8,7 @@ import numpy as np
 
 from app import SecurityAIApp
 from api.runtime_state import RuntimeState
+from detection.camera import Camera
 from security_state.state_builder import StateBuilder
 from settings.app_settings import AppSettings
 from storage.recording_service import RecordingService
@@ -15,13 +16,29 @@ from storage.recording_service import RecordingService
 
 class VideoStream:
 
-    def __init__(self, event_bus=None):
+    def __init__(self, event_bus=None, camera_config=None):
         self.event_bus = event_bus
         self.state_builder = StateBuilder()
+        self.camera_id = (
+            camera_config.camera_id
+            if camera_config is not None
+            else "camera-01"
+        )
+        self.camera_name = (
+            camera_config.name
+            if camera_config is not None
+            else AppSettings.CAMERA_NAME
+        )
+        self.camera_source = (
+            camera_config.source
+            if camera_config is not None
+            else AppSettings.CAMERA_SOURCE
+        )
 
         self.snapshot_dir = (
             Path(__file__).resolve().parents[1]
             / "snapshots"
+            / self.camera_id
         )
         self.snapshot_dir.mkdir(parents=True, exist_ok=True)
 
@@ -124,8 +141,10 @@ class VideoStream:
             self.app.camera.status()
             if self.app is not None
             else {
-                "name": AppSettings.CAMERA_NAME,
-                "source": self._safe_configured_source(),
+                "name": self.camera_name,
+                "source": self._safe_configured_source(
+                    self.camera_source
+                ),
                 "connected": False,
                 "last_frame_at": None,
                 "last_error": None,
@@ -133,6 +152,7 @@ class VideoStream:
             }
         )
         result["process_fps_target"] = AppSettings.PROCESS_FPS
+        result["camera_id"] = self.camera_id
         result["recording_enabled"] = AppSettings.RECORDING_ENABLED
         result["snapshot_enabled"] = AppSettings.SNAPSHOT_ENABLED
         return result
@@ -140,7 +160,12 @@ class VideoStream:
     def _run(self):
         try:
             self._update_health(status="initializing")
-            self.app = SecurityAIApp()
+            self.app = SecurityAIApp(
+                camera=Camera(
+                    source=self.camera_source,
+                    name=self.camera_name
+                )
+            )
 
             if AppSettings.RECORDING_ENABLED:
                 self.recording_service = RecordingService(
@@ -150,7 +175,8 @@ class VideoStream:
                     ),
                     retention_days=(
                         AppSettings.RECORDING_RETENTION_DAYS
-                    )
+                    ),
+                    camera_id=self.camera_id
                 )
 
             self._update_health(status="running")
@@ -259,14 +285,19 @@ class VideoStream:
             decisions,
             officer_response,
             timeline_items,
-            snapshot_path=self.latest_snapshot_path
+            snapshot_path=self.latest_snapshot_path,
+            camera_id=self.camera_id,
+            camera_name=self.camera_name
         )
-        RuntimeState.current_state = current_state
+        RuntimeState.set(self.camera_id, current_state)
 
         self.app.event_logger.log(events, risk_states)
 
         for alert in alerts:
-            self.app.alert_repository.save(alert)
+            self.app.alert_repository.save(
+                alert,
+                camera_id=self.camera_id
+            )
 
         if new_timeline_items:
             self._publish_state(current_state)
@@ -294,6 +325,7 @@ class VideoStream:
                 "state_update",
                 {
                     "type": "state_update",
+                    "camera_id": self.camera_id,
                     "payload": current_state.__dict__
                 }
             ),
@@ -434,8 +466,8 @@ class VideoStream:
             self.health_data.update(values)
 
     @staticmethod
-    def _safe_configured_source():
-        source = AppSettings.CAMERA_SOURCE
+    def _safe_configured_source(source):
+        source = str(source)
 
         if "://" not in source or "@" not in source:
             return source

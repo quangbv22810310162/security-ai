@@ -9,13 +9,20 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 from fastapi import (
     FastAPI,
     HTTPException,
+    Request,
+    Response,
     WebSocket,
     WebSocketDisconnect
 )
-from fastapi.responses import StreamingResponse, FileResponse
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    StreamingResponse
+)
 from pydantic import BaseModel
 
-from api.video_stream import VideoStream
+from api.camera_registry import CameraRegistry
+from api.camera_assets import create_camera_assets_router
 from api.runtime_state import RuntimeState
 from api.websocket_manager import WebSocketManager
 
@@ -37,6 +44,7 @@ from assistant.timeline_narrator import TimelineNarrator
 from assistant.daily_report_service import DailyReportService
 from assistant.daily_report_exporter import DailyReportExporter
 from assistant.llm.llm_mode import LLMMode
+from auth.auth_service import AuthService
 
 
 SNAPSHOT_DIR = (
@@ -51,24 +59,34 @@ RECORDINGS_DIR = (
 
 event_bus = EventBus()
 ws_manager = WebSocketManager()
-video_stream = VideoStream(event_bus)
+camera_registry = CameraRegistry(event_bus)
+video_stream = camera_registry.default_stream
 
 
 @asynccontextmanager
 async def lifespan(application):
-    video_stream.start(asyncio.get_running_loop())
+    camera_registry.start(asyncio.get_running_loop())
 
     try:
         yield
     finally:
-        video_stream.stop()
+        camera_registry.stop()
 
 
 app = FastAPI(
     title="Security AI API",
-    version="2.1.0",
+    version="3.0.0",
     lifespan=lifespan
 )
+app.include_router(
+    create_camera_assets_router(
+        camera_registry,
+        SNAPSHOT_DIR,
+        RECORDINGS_DIR
+    )
+)
+
+auth_service = AuthService()
 
 incident_report_service = IncidentReportService()
 report_repository = ReportRepository()
@@ -87,6 +105,50 @@ daily_report_exporter = DailyReportExporter()
 
 class AskRequest(BaseModel):
     question: str
+    camera_id: str | None = None
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+PUBLIC_PATHS = {
+    "/",
+    "/health",
+    "/dashboard",
+    "/manifest.webmanifest",
+    "/service-worker.js",
+    "/app-icon.svg",
+    "/docs",
+    "/openapi.json",
+    "/redoc"
+}
+
+
+@app.middleware("http")
+async def authentication_middleware(request, call_next):
+    path = request.url.path
+
+    if (
+        not auth_service.enabled
+        or path in PUBLIC_PATHS
+        or path.startswith("/auth/")
+    ):
+        return await call_next(request)
+
+    identity = auth_service.verify_token(
+        request.cookies.get(auth_service.cookie_name)
+    )
+
+    if identity is None:
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "Authentication required."}
+        )
+
+    request.state.user = identity
+    return await call_next(request)
 
 
 async def websocket_state_handler(event_type, payload):
@@ -98,29 +160,106 @@ event_bus.subscribe(websocket_state_handler)
 
 @app.get("/")
 def root():
-    health = video_stream.health()
+    health = camera_registry.health()
 
     return {
         "name": "Security AI API",
-        "version": "2.1.0",
-        "status": health["status"]
+        "version": "3.0.0",
+        "status": health["status"],
+        "auth_enabled": auth_service.enabled
     }
 
 
 @app.get("/health")
 def health():
-    return video_stream.health()
+    result = camera_registry.health()
+    result["authentication"] = auth_service.configuration()
+    return result
+
+
+@app.post("/auth/login")
+def login(
+    credentials: LoginRequest,
+    request: Request,
+    response: Response
+):
+    client_id = (
+        request.client.host
+        if request.client is not None
+        else "unknown"
+    )
+    identity = auth_service.authenticate(
+        credentials.username,
+        credentials.password,
+        client_id
+    )
+
+    if identity is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid credentials or too many attempts."
+        )
+
+    token = auth_service.create_token(identity)
+    response.set_cookie(
+        key=auth_service.cookie_name,
+        value=token,
+        max_age=auth_service.session_seconds,
+        httponly=True,
+        secure=auth_service.cookie_secure,
+        samesite="strict",
+        path="/"
+    )
+
+    return {
+        "authenticated": True,
+        "auth_enabled": auth_service.enabled,
+        **identity
+    }
+
+
+@app.get("/auth/me")
+def current_user(request: Request):
+    identity = auth_service.verify_token(
+        request.cookies.get(auth_service.cookie_name)
+    )
+
+    if identity is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required."
+        )
+
+    return {
+        "authenticated": True,
+        "auth_enabled": auth_service.enabled,
+        **identity
+    }
+
+
+@app.post("/auth/logout")
+def logout(response: Response):
+    response.delete_cookie(
+        key=auth_service.cookie_name,
+        path="/",
+        secure=auth_service.cookie_secure,
+        httponly=True,
+        samesite="strict"
+    )
+    return {"authenticated": False}
 
 
 @app.get("/state")
 def get_state():
-    if RuntimeState.current_state is None:
+    state = RuntimeState.get()
+
+    if state is None:
         return {
             "status": "waiting_for_camera",
             "worker": video_stream.health()
         }
 
-    return RuntimeState.current_state.__dict__
+    return state.__dict__
 
 
 @app.get("/video_feed")
@@ -144,6 +283,51 @@ def manifest():
     )
 
 
+def require_camera(camera_id):
+    stream = camera_registry.get(camera_id)
+
+    if stream is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Camera not found."
+        )
+
+    return stream
+
+
+@app.get("/cameras")
+def cameras():
+    return camera_registry.health()
+
+
+@app.get("/cameras/{camera_id}/health")
+def camera_health(camera_id: str):
+    return require_camera(camera_id).health()
+
+
+@app.get("/cameras/{camera_id}/state")
+def camera_state(camera_id: str):
+    require_camera(camera_id)
+    state = RuntimeState.get(camera_id)
+
+    if state is None:
+        return {
+            "status": "waiting_for_camera",
+            "worker": camera_registry.get(camera_id).health()
+        }
+
+    return state.__dict__
+
+
+@app.get("/cameras/{camera_id}/video_feed")
+def camera_video_feed(camera_id: str):
+    stream = require_camera(camera_id)
+    return StreamingResponse(
+        stream.generate_frames(),
+        media_type="multipart/x-mixed-replace; boundary=frame"
+    )
+
+
 @app.get("/service-worker.js")
 def service_worker():
     return FileResponse(
@@ -162,8 +346,11 @@ def app_icon():
 
 
 @app.get("/alerts/latest")
-def latest_alerts(limit: int = 10):
-    rows = alert_reader.get_latest(limit)
+def latest_alerts(
+    limit: int = 10,
+    camera_id: str | None = None
+):
+    rows = alert_reader.get_latest(limit, camera_id)
 
     return [
         {
@@ -174,15 +361,16 @@ def latest_alerts(limit: int = 10):
             "score": row[4],
             "reason": row[5],
             "timestamp": row[6],
-            "status": "saved"
+            "status": row[7],
+            "camera_id": row[8]
         }
         for row in rows
     ]
 
 
 @app.get("/analytics/risk-summary")
-def risk_summary():
-    rows = report_repository.count_by_risk()
+def risk_summary(camera_id: str | None = None):
+    rows = report_repository.count_by_risk(camera_id)
 
     result = {
         "HIGH": 0,
@@ -197,16 +385,16 @@ def risk_summary():
 
 
 @app.get("/reports/current")
-def current_report():
+def current_report(camera_id: str | None = None):
     return incident_report_service.build_from_state(
-        RuntimeState.current_state
+        RuntimeState.get(camera_id)
     )
 
 
 @app.post("/reports/save")
-def save_report():
+def save_report(camera_id: str | None = None):
     report = incident_report_service.build_from_state(
-        RuntimeState.current_state
+        RuntimeState.get(camera_id)
     )
 
     if "error" in report:
@@ -221,8 +409,11 @@ def save_report():
 
 
 @app.get("/reports/latest")
-def latest_reports(limit: int = 20):
-    rows = report_repository.get_latest(limit)
+def latest_reports(
+    limit: int = 20,
+    camera_id: str | None = None
+):
+    rows = report_repository.get_latest(limit, camera_id)
 
     return [
         {
@@ -278,7 +469,7 @@ def ask_assistant(request: AskRequest):
     memory = conversation_memory.get_recent()
 
     context = assistant_context.build(
-        RuntimeState.current_state,
+        RuntimeState.get(request.camera_id),
         memory
     )
 
@@ -309,17 +500,17 @@ def clear_assistant_memory():
 
 
 @app.get("/assistant/session-summary")
-def assistant_session_summary():
+def assistant_session_summary(camera_id: str | None = None):
     return session_summary_service.build_summary(
-        RuntimeState.current_state,
+        RuntimeState.get(camera_id),
         conversation_memory.get_recent()
     )
 
 
 @app.get("/assistant/session-summary/ai")
-def assistant_session_summary_ai():
+def assistant_session_summary_ai(camera_id: str | None = None):
     summary_data = session_summary_service.build_summary(
-        RuntimeState.current_state,
+        RuntimeState.get(camera_id),
         conversation_memory.get_recent()
     )
 
@@ -371,9 +562,9 @@ def investigate_report(report_id: int):
 
 
 @app.get("/assistant/explain-risk")
-def explain_risk():
+def explain_risk(camera_id: str | None = None):
     prompt = risk_explainer.build_prompt(
-        RuntimeState.current_state
+        RuntimeState.get(camera_id)
     )
 
     if prompt is None:
@@ -392,9 +583,9 @@ def explain_risk():
 
 
 @app.get("/assistant/timeline-narrative")
-def timeline_narrative():
+def timeline_narrative(camera_id: str | None = None):
     prompt = timeline_narrator.build_prompt(
-        RuntimeState.current_state
+        RuntimeState.get(camera_id)
     )
 
     if prompt is None:
@@ -413,12 +604,17 @@ def timeline_narrative():
 
 
 @app.get("/assistant/search-incidents")
-def search_incidents(risk: str = "HIGH", limit: int = 10):
+def search_incidents(
+    risk: str = "HIGH",
+    limit: int = 10,
+    camera_id: str | None = None
+):
     risk = risk.upper()
 
     rows = report_repository.search_by_risk(
         risk,
-        limit
+        limit,
+        camera_id
     )
 
     return {
@@ -438,8 +634,8 @@ def search_incidents(risk: str = "HIGH", limit: int = 10):
 
 
 @app.get("/assistant/daily-report")
-def daily_report():
-    rows = report_repository.get_all_latest(50)
+def daily_report(camera_id: str | None = None):
+    rows = report_repository.get_all_latest(50, camera_id)
 
     if not rows:
         return {
@@ -460,8 +656,8 @@ def daily_report():
 
 
 @app.get("/assistant/daily-report/pdf")
-def daily_report_pdf():
-    rows = report_repository.get_all_latest(50)
+def daily_report_pdf(camera_id: str | None = None):
+    rows = report_repository.get_all_latest(50, camera_id)
 
     if not rows:
         return {
@@ -486,6 +682,14 @@ def daily_report_pdf():
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
+    identity = auth_service.verify_token(
+        websocket.cookies.get(auth_service.cookie_name)
+    )
+
+    if identity is None:
+        await websocket.close(code=1008)
+        return
+
     await ws_manager.connect(websocket)
 
     try:

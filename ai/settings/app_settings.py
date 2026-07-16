@@ -80,6 +80,11 @@ class AppSettings:
     AI_ROOT = AI_ROOT
     PROJECT_ROOT = PROJECT_ROOT
 
+    DATABASE_URL = os.getenv(
+        "DATABASE_URL",
+        f"sqlite:///{(PROJECT_ROOT / 'security_ai.db').as_posix()}"
+    )
+
     MODEL_PATH = _resolve_path(
         os.getenv("MODEL_PATH", "yolo11m.pt")
     )
@@ -148,4 +153,35 @@ class AppSettings:
     ALERT_RESOLVE_AFTER_SECONDS = _env_float(
         "ALERT_RESOLVE_AFTER_SECONDS",
         3
+    )
+
+    AUTH_ENABLED = _env_bool("AUTH_ENABLED", False)
+    AUTH_USERNAME = os.getenv("AUTH_USERNAME", "admin")
+    AUTH_PASSWORD = os.getenv(
+        "AUTH_PASSWORD",
+        "change-this-password"
+    )
+    AUTH_SECRET = os.getenv(
+        "AUTH_SECRET",
+        "development-secret-change-before-production"
+    )
+    AUTH_SESSION_SECONDS = _env_int(
+        "AUTH_SESSION_SECONDS",
+        28800
+    )
+    AUTH_COOKIE_NAME = os.getenv(
+        "AUTH_COOKIE_NAME",
+        "security_ai_session"
+    )
+    AUTH_COOKIE_SECURE = _env_bool(
+        "AUTH_COOKIE_SECURE",
+        False
+    )
+    AUTH_RATE_LIMIT_ATTEMPTS = _env_int(
+        "AUTH_RATE_LIMIT_ATTEMPTS",
+        5
+    )
+    AUTH_RATE_LIMIT_WINDOW_SECONDS = _env_int(
+        "AUTH_RATE_LIMIT_WINDOW_SECONDS",
+        300
     )
