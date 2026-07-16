@@ -1,0 +1,27 @@
+from enum import Enum
+
+
+class ObjectType(Enum):
+    PERSON = "person"
+
+    CAT = "cat"
+    DOG = "dog"
+    ANIMAL = "animal"
+
+    CAR = "car"
+    MOTORBIKE = "motorbike"
+    BICYCLE = "bicycle"
+    VEHICLE = "vehicle"
+
+    BACKPACK = "backpack"
+    BAG = "bag"
+    SUITCASE = "suitcase"
+
+    KNIFE = "knife"
+    GUN = "gun"
+    WEAPON = "weapon"
+
+    PHONE = "phone"
+    LAPTOP = "laptop"
+
+    UNKNOWN = "unknown"

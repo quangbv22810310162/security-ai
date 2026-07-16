@@ -1,0 +1,38 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# VS Code
+.vscode/
+
+# Environment
+.env
+
+# AI Models
+models/
+*.pt
+*.onnx
+
+# Dataset
+datasets/
+
+# Logs
+logs/
+
+# Runtime data
+security_ai.db
+ai/snapshots/
+ai/recordings/
+exports/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Node
+node_modules/
+
+# Build
+dist/
+build/

@@ -1,0 +1,20 @@
+{
+  "name": "Security AI Monitoring",
+  "short_name": "Security AI",
+  "description": "Giám sát camera, cảnh báo và điều tra sự cố an ninh bằng AI.",
+  "lang": "vi",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#090f1d",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
