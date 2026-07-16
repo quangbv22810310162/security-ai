@@ -24,6 +24,8 @@ jobs:
       - name: Validate PWA assets
         run: |
           python -m json.tool ai/api/static/manifest.webmanifest > /dev/null
+          python -c "import re; from pathlib import Path; html=Path('ai/api/static/dashboard.html').read_text(encoding='utf-8'); Path('/tmp/security-ai-dashboard.js').write_text('\n;\n'.join(re.findall(r'<script(?:\\s[^>]*)?>(.*?)</script>', html, re.S)), encoding='utf-8')"
+          node --check /tmp/security-ai-dashboard.js
           node --check ai/api/static/service-worker.js
       - name: Validate Docker Compose
         env:

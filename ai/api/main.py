@@ -75,7 +75,7 @@ async def lifespan(application):
 
 app = FastAPI(
     title="Security AI API",
-    version="3.0.0",
+    version="3.1.0",
     lifespan=lifespan
 )
 app.include_router(
@@ -164,7 +164,7 @@ def root():
 
     return {
         "name": "Security AI API",
-        "version": "3.0.0",
+        "version": "3.1.0",
         "status": health["status"],
         "auth_enabled": auth_service.enabled
     }
@@ -326,6 +326,25 @@ def camera_video_feed(camera_id: str):
         stream.generate_frames(),
         media_type="multipart/x-mixed-replace; boundary=frame"
     )
+
+
+@app.post("/cameras/{camera_id}/restart")
+async def restart_camera(camera_id: str):
+    stream = require_camera(camera_id)
+    await asyncio.to_thread(stream.stop)
+
+    if stream.worker is not None and stream.worker.is_alive():
+        raise HTTPException(
+            status_code=503,
+            detail="Camera worker did not stop in time."
+        )
+
+    stream.start(asyncio.get_running_loop())
+    return {
+        "restarted": True,
+        "camera_id": camera_id,
+        "worker": stream.health()
+    }
 
 
 @app.get("/service-worker.js")
@@ -748,35 +767,6 @@ def get_latest_snapshots(limit: int = 10):
         ]
     }
 
-@app.get("/snapshots/file/{filename}")
-def get_snapshot_file(filename: str):
-    safe_filename = Path(filename).name
-
-    if safe_filename != filename:
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid snapshot filename."
-        )
-
-    file_path = (SNAPSHOT_DIR / safe_filename).resolve()
-
-    if file_path.parent != SNAPSHOT_DIR.resolve():
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid snapshot path."
-        )
-
-    if not file_path.exists():
-        raise HTTPException(
-            status_code=404,
-            detail="Không tìm thấy ảnh."
-        )
-
-    return FileResponse(
-        file_path,
-        media_type="image/jpeg"
-    )
-
 @app.get("/recordings/dates")
 def get_recording_dates():
     if not RECORDINGS_DIR.exists():
@@ -933,13 +923,19 @@ def get_snapshot_file(filename: str):
 
     if not safe_filename.lower().endswith(
         (".jpg", ".jpeg", ".png")
-    ):
+    ) or safe_filename != filename:
         raise HTTPException(
             status_code=400,
             detail="Tệp ảnh không hợp lệ."
         )
 
-    file_path = SNAPSHOT_DIR / safe_filename
+    file_path = (SNAPSHOT_DIR / safe_filename).resolve()
+
+    if file_path.parent != SNAPSHOT_DIR.resolve():
+        raise HTTPException(
+            status_code=400,
+            detail="Đường dẫn ảnh không hợp lệ."
+        )
 
     if not file_path.exists():
         raise HTTPException(

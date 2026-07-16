@@ -104,6 +104,10 @@ class AppSettings:
         "CAMERA_RECONNECT_SECONDS",
         3
     )
+    CAMERA_RECONNECT_MAX_SECONDS = _env_float(
+        "CAMERA_RECONNECT_MAX_SECONDS",
+        30
+    )
     CAMERA_OPEN_TIMEOUT_MS = _env_int(
         "CAMERA_OPEN_TIMEOUT_MS",
         10000
@@ -114,6 +118,10 @@ class AppSettings:
     )
     CAMERA_LOOP_FILE = _env_bool("CAMERA_LOOP_FILE", True)
     CAMERA_USE_FFMPEG = _env_bool("CAMERA_USE_FFMPEG", True)
+    CAMERA_RTSP_TRANSPORT = os.getenv(
+        "CAMERA_RTSP_TRANSPORT",
+        "tcp"
+    ).strip().lower()
 
     PROCESS_FPS = _env_float("PROCESS_FPS", 10)
     RECORDING_ENABLED = _env_bool("RECORDING_ENABLED", True)

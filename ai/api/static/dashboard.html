@@ -137,6 +137,7 @@
     .camera-wrap::after { content:""; position:absolute; inset:0; pointer-events:none; background:linear-gradient(180deg,rgba(0,0,0,.04),transparent 60%,rgba(0,0,0,.34)); }
     .camera-badge { position:absolute; z-index:2; left:12px; bottom:12px; padding:7px 10px; border:1px solid rgba(255,255,255,.15); border-radius:9px; background:rgba(3,7,18,.72); backdrop-filter:blur(8px); font-size:12px; }
     .camera-selector { min-width:150px; padding:8px 10px; border:1px solid var(--color-border-strong); border-radius:9px; color:var(--color-text); background:var(--color-surface-soft); font:inherit; }
+    .camera-restart-button { margin:0; padding:8px 11px; }
     .camera-corner { position:absolute; z-index:2; width:24px; height:24px; border-color:rgba(245,158,11,.75); }
     .camera-corner.tl { top:13px; left:13px; border-top:2px solid; border-left:2px solid; }
     .camera-corner.tr { top:13px; right:13px; border-top:2px solid; border-right:2px solid; }
@@ -535,7 +536,7 @@
 
     <main class="main-grid">
       <div class="content-stack">
-        <section class="card" id="live-camera"><div class="card-header"><div class="card-title-wrap"><h2>CAMERA GIÁM SÁT TRỰC TIẾP</h2><div class="card-subtitle">Luồng nhận diện và theo dõi đối tượng theo thời gian thực</div></div><div class="header-actions"><select class="camera-selector" id="camera_selector" aria-label="Chọn camera"></select><span class="live-tag">LIVE</span></div></div><div class="camera-wrap"><img id="live_camera_image" src="/video_feed" alt="Luồng camera giám sát trực tiếp"><span class="camera-corner tl"></span><span class="camera-corner tr"></span><span class="camera-corner bl"></span><span class="camera-corner br"></span><div class="camera-badge" id="camera_badge">Camera 01 · Khu vực chính</div></div></section>
+        <section class="card" id="live-camera"><div class="card-header"><div class="card-title-wrap"><h2>CAMERA GIÁM SÁT TRỰC TIẾP</h2><div class="card-subtitle">Luồng nhận diện và theo dõi đối tượng theo thời gian thực</div></div><div class="header-actions"><select class="camera-selector" id="camera_selector" aria-label="Chọn camera"></select><button class="secondary camera-restart-button" id="restart_camera_button" type="button">Khởi động lại</button><span class="live-tag">LIVE</span></div></div><div class="camera-wrap"><img id="live_camera_image" src="/video_feed" alt="Luồng camera giám sát trực tiếp"><span class="camera-corner tl"></span><span class="camera-corner tr"></span><span class="camera-corner bl"></span><span class="camera-corner br"></span><div class="camera-badge" id="camera_badge">Camera 01 · Khu vực chính</div></div></section>
 
         <section class="card"><div class="card-header"><div><h2>ĐỐI TƯỢNG ĐANG HOẠT ĐỘNG</h2><div class="card-subtitle">Danh sách đối tượng được AI nhận diện trong phiên hiện tại</div></div></div><div id="objects" class="scroll-panel"></div></section>
 
@@ -1402,6 +1403,51 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
             applySelectedCamera();
         }
     );
+
+    document.getElementById("restart_camera_button").addEventListener(
+        "click",
+        restartSelectedCamera
+    );
+
+    async function restartSelectedCamera() {
+        if (!selectedCameraId) {
+            return;
+        }
+
+        const button = document.getElementById("restart_camera_button");
+        const originalText = button.textContent;
+        button.disabled = true;
+        button.textContent = "Đang khởi động...";
+
+        try {
+            const response = await fetch(
+                `/cameras/${encodeURIComponent(selectedCameraId)}/restart`,
+                { method: "POST" }
+            );
+
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
+            }
+
+            const cameraImage = document.getElementById(
+                "live_camera_image"
+            );
+            cameraImage.src = (
+                `/cameras/${encodeURIComponent(selectedCameraId)}`
+                + `/video_feed?t=${Date.now()}`
+            );
+            button.textContent = "Đã khởi động";
+            setTimeout(loadState, 1000);
+        } catch (error) {
+            console.error("Không thể khởi động lại camera:", error);
+            button.textContent = "Khởi động thất bại";
+        } finally {
+            setTimeout(() => {
+                button.disabled = false;
+                button.textContent = originalText;
+            }, 1800);
+        }
+    }
 
     async function loadState() {
         try {

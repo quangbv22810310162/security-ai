@@ -68,6 +68,25 @@ CAMERAS_JSON=[{"id":"front-gate","name":"Cổng chính","source":"rtsp://user:pa
 
 ID camera chỉ gồm chữ thường, số, `_` và `-`. Không commit `.env` vì URL RTSP chứa tài khoản camera.
 
+## Kiểm tra camera thật
+
+Chạy probe trước khi bật AI. Công cụ này không tải YOLO, không lưu video và tự ẩn tài khoản trong URL khi in kết quả:
+
+```powershell
+cd ai
+..\.venv\Scripts\python.exe -m tools.camera_probe --duration-seconds 30 --minimum-success-rate 0.95
+```
+
+Kiểm tra riêng một camera trong 24 giờ:
+
+```powershell
+..\.venv\Scripts\python.exe -m tools.camera_probe --camera-id front-gate --duration-seconds 86400 --sample-fps 1 --minimum-frames 82000 --minimum-success-rate 0.95
+```
+
+Mã thoát bằng `0` khi camera đạt ngưỡng. Kết quả JSON gồm thời gian nhận frame đầu tiên, độ phân giải, tỷ lệ đọc thành công và số lần kết nối lại. RTSP mặc định dùng TCP; đổi `CAMERA_RTSP_TRANSPORT=udp` chỉ khi camera hoặc mạng nội bộ yêu cầu.
+
+Worker dùng exponential backoff từ `CAMERA_RECONNECT_SECONDS` đến `CAMERA_RECONNECT_MAX_SECONDS`. Health API hiển thị thời điểm mất kết nối, số lần phục hồi và thời gian chờ trước lần thử tiếp theo.
+
 ## Authentication
 
 Local development mặc định chưa bắt buộc đăng nhập. Trước khi cho phép thiết bị khác truy cập, cấu hình:
@@ -138,6 +157,7 @@ Không dùng `docker compose down -v` nếu muốn giữ dữ liệu PostgreSQL.
 - `GET /cameras/{camera_id}/health`
 - `GET /cameras/{camera_id}/state`
 - `GET /cameras/{camera_id}/video_feed`
+- `POST /cameras/{camera_id}/restart`
 - `GET /cameras/{camera_id}/snapshots`
 - `GET /cameras/{camera_id}/recordings/dates`
 

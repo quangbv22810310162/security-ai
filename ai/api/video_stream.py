@@ -147,8 +147,17 @@ class VideoStream:
                 ),
                 "connected": False,
                 "last_frame_at": None,
+                "last_frame_age_seconds": None,
                 "last_error": None,
-                "reconnect_attempts": 0
+                "connected_at": None,
+                "disconnected_at": None,
+                "reconnect_attempts": 0,
+                "successful_reconnects": 0,
+                "consecutive_failures": 0,
+                "last_reconnect_at": None,
+                "next_reconnect_at": None,
+                "next_reconnect_in_seconds": 0.0,
+                "rtsp_transport": None
             }
         )
         result["process_fps_target"] = AppSettings.PROCESS_FPS

@@ -68,6 +68,7 @@ class CameraRegistry:
             "status": status,
             "camera_count": len(cameras),
             "running_count": running_count,
+            "offline_count": failed_count,
             "default_camera_id": self.default_camera_id,
             "cameras": cameras
         }
