@@ -48,6 +48,6 @@ class ConversationMemory:
         value = str(scope or "").strip()
 
         if not value:
-            raise ValueError("Conversation scope is required.")
+            raise ValueError("Phạm vi hội thoại là bắt buộc.")
 
         return value

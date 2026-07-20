@@ -88,7 +88,7 @@ class Visualizer:
 
         self._draw_poses(frame, pose_observations or [])
 
-        self._draw_restricted_zones(frame)
+        self._draw_zones(frame)
 
         current = time.time()
         fps = 1 / (current - self.prev_time)
@@ -134,7 +134,7 @@ class Visualizer:
                     cv2.LINE_AA
                 )
 
-    def _draw_restricted_zones(self, frame):
+    def _draw_zones(self, frame):
         if self.zone_provider is None:
             self._draw_legacy_zone(frame)
             return
@@ -148,6 +148,11 @@ class Visualizer:
         overlay = frame.copy()
 
         for zone in zones:
+            zone_type = zone.get("type", "restricted")
+            color = {
+                "safe_lying": (255, 160, 0),
+                "climb": (0, 165, 255)
+            }.get(zone_type, (0, 0, 255))
             points = np.array(
                 [
                     [
@@ -158,12 +163,12 @@ class Visualizer:
                 ],
                 dtype=np.int32
             )
-            cv2.fillPoly(overlay, [points], (0, 0, 255))
+            cv2.fillPoly(overlay, [points], color)
             cv2.polylines(
                 frame,
                 [points],
                 True,
-                (0, 0, 255),
+                color,
                 2,
                 cv2.LINE_AA
             )
@@ -174,7 +179,7 @@ class Visualizer:
                 (int(label_x), max(24, int(label_y) - 10)),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.65,
-                (0, 0, 255),
+                color,
                 2
             )
 

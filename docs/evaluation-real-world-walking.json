@@ -1,0 +1,51 @@
+{
+  "monitored_events": [
+    "person_in_restricted_zone",
+    "person_running",
+    "person_standing_long",
+    "person_fall_detected",
+    "person_lying_still"
+  ],
+  "default_thresholds": {
+    "motion_reference_width": 640,
+    "confidence": 0.6,
+    "running_speed_threshold": 100,
+    "standing_speed_threshold": 8,
+    "standing_duration_seconds": 10,
+    "pose_enabled": true,
+    "fall_aspect_ratio_threshold": 1.1,
+    "fall_torso_angle_threshold": 55,
+    "fall_vertical_speed_threshold": 0.22,
+    "fall_confirmation_seconds": 0.4,
+    "fall_drop_window_seconds": 2.5,
+    "fall_alert_hold_seconds": 3,
+    "lying_duration_seconds": 30,
+    "lying_max_speed_threshold": 12,
+    "lying_motion_grace_seconds": 0.5,
+    "action_missing_grace_seconds": 1.0,
+    "evaluation_event_cooldown_seconds": 3
+  },
+  "scenarios": [
+    {
+      "id": "real-walk-01",
+      "video": "../datasets/evaluation/videos/real-world/real-walk-01.mp4",
+      "camera_id": "real-walk-01",
+      "zones": [],
+      "expected": []
+    },
+    {
+      "id": "real-walk-02",
+      "video": "../datasets/evaluation/videos/real-world/real-walk-02.mp4",
+      "camera_id": "real-walk-02",
+      "zones": [],
+      "expected": []
+    },
+    {
+      "id": "real-walk-03",
+      "video": "../datasets/evaluation/videos/real-world/real-walk-03.mp4",
+      "camera_id": "real-walk-03",
+      "zones": [],
+      "expected": []
+    }
+  ]
+}

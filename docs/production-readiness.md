@@ -15,6 +15,8 @@
 - Chính sách retention có preview, dọn thủ công và audit log cho dữ liệu nhạy cảm.
 - Regression test cho auth, session, Firebase proxy, AI memory và dữ liệu camera.
 - Nhận diện té ngã/nằm bất động theo thời gian, có bbox fallback và YOLO11 Pose tùy chọn.
+- Scene analytics có thời gian xác nhận cho đám đông, ngược chiều, hành lý không người trông coi, nghi đánh nhau và nghi leo trèo.
+- Firebase Web Push đa thiết bị theo user/camera, token ẩn khỏi API và tự vô hiệu token hỏng.
 
 ## Bắt buộc trước khi public web
 
@@ -34,7 +36,8 @@
 - Tạo tập validation từ đúng góc camera, ánh sáng và môi trường triển khai.
 - Tách riêng video đứng dậy, ngồi xuống, cúi người và nằm chủ động để đo false positive của té ngã.
 - Đo precision, recall, false alarm theo từng loại sự cố; không đánh giá chỉ bằng video demo.
-- Tách model phát hiện vũ khí/cháy/khói nếu cần vì COCO YOLO mặc định không bao phủ đầy đủ.
+- Tách model phát hiện súng/cháy/khói nếu cần; COCO YOLO mặc định chỉ cung cấp lớp dao và không bao phủ đầy đủ vũ khí.
+- Gán nhãn riêng đánh nhau, leo trèo, ngược chiều, đám đông và hành lý bỏ quên; đo từng loại sự kiện thay vì dùng chung kết quả té ngã.
 - Khai báo `MODEL_VERSION`, `MODEL_SHA256`, version dataset và có quy trình rollback model.
 - Theo dõi precision proxy và review coverage hằng ngày; vẫn đánh giá offline trên dữ liệu gán nhãn.
 - Chỉ tự động hóa hành động nguy hiểm khi đã có human-in-the-loop và nhật ký quyết định.

@@ -9,6 +9,7 @@ sys.path.insert(0, str(AI_ROOT))
 
 from alerts.alert_service import AlertService
 from alerts.alert_status import AlertStatus
+from behavior.analyzers.motion_analyzer import MotionAnalyzer
 from behavior.behavior_service import BehaviorService
 from object_manager.tracked_object import TrackedObject
 from objects.object_type import ObjectType
@@ -18,6 +19,56 @@ from settings.app_settings import AppSettings
 
 
 class BehaviorScenarioTests(unittest.TestCase):
+
+    def test_motion_speed_is_normalized_across_frame_widths(self):
+        thresholds = SimpleNamespace(
+            motion_reference_width=640,
+            running_speed_threshold=100,
+            standing_speed_threshold=8,
+            standing_duration_seconds=10
+        )
+        analyzer = MotionAnalyzer(thresholds)
+        low_resolution_state = SimpleNamespace(
+            object_type=ObjectType.PERSON,
+            speed=60,
+            avg_speed=60,
+            duration=1
+        )
+        high_resolution_state = SimpleNamespace(
+            object_type=ObjectType.PERSON,
+            speed=240,
+            avg_speed=240,
+            duration=1
+        )
+        low_resolution_track = SimpleNamespace(
+            running_count=0,
+            standing_count=0
+        )
+        high_resolution_track = SimpleNamespace(
+            running_count=0,
+            standing_count=0
+        )
+
+        analyzer.set_frame_shape((240, 320, 3))
+
+        for _ in range(5):
+            low_result = analyzer.analyze(
+                low_resolution_state,
+                low_resolution_track
+            )
+
+        analyzer.set_frame_shape((720, 1280, 3))
+
+        for _ in range(5):
+            high_result = analyzer.analyze(
+                high_resolution_state,
+                high_resolution_track
+            )
+
+        self.assertEqual(low_result["normalized_avg_speed"], 120)
+        self.assertEqual(high_result["normalized_avg_speed"], 120)
+        self.assertEqual(low_result["status"], "running")
+        self.assertEqual(high_result["status"], "running")
 
     def test_running_intrusion_escalation_and_resolution(self):
         zone_provider = SimpleNamespace(

@@ -64,6 +64,22 @@ def load_manifest(path):
                 )
 
         scenario_ids.add(scenario_id)
+        legacy_zone = scenario.get("zone", [])
+        zones = scenario.get("zones")
+
+        if zones is None:
+            zones = (
+                [
+                    {
+                        "name": "Evaluation zone",
+                        "type": "restricted",
+                        "points": legacy_zone
+                    }
+                ]
+                if len(legacy_zone) >= 3
+                else []
+            )
+
         normalized.append(
             {
                 "id": scenario_id,
@@ -71,7 +87,7 @@ def load_manifest(path):
                 "camera_id": str(
                     scenario.get("camera_id", scenario_id)
                 ),
-                "zone": scenario.get("zone", []),
+                "zones": zones,
                 "thresholds": {
                     **default_thresholds,
                     **scenario.get("thresholds", {})

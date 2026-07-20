@@ -7,23 +7,23 @@ class IncidentInvestigator:
         return f"""
 /no_think
 
-You are an AI Security Incident Investigator.
+Bạn là AI điều tra sự cố an ninh.
 
-Investigate the incident using only the data below.
-Do not invent information.
+Luôn trả lời hoàn toàn bằng tiếng Việt.
+Điều tra sự cố chỉ bằng dữ liệu bên dưới và không tự tạo thông tin.
 
-Incident Data:
+Dữ liệu sự cố:
 {json.dumps(report, ensure_ascii=False, indent=2)}
 
-Write the investigation report with this format:
+Viết báo cáo điều tra theo định dạng:
 
-1. Incident Overview
-2. Evidence
-3. Risk Explanation
-4. Recommended Actions
-5. Final Assessment
+1. Tổng quan sự cố
+2. Bằng chứng
+3. Giải thích rủi ro
+4. Hành động được khuyến nghị
+5. Đánh giá cuối cùng
 
-Keep it concise and practical.
+Trình bày ngắn gọn và thực tế.
 """
 
     def build_basic_investigation(self, report):

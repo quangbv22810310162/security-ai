@@ -6,7 +6,7 @@ class SessionSummaryService:
     def build_summary(self, state, memory):
         if state is None:
             return {
-                "error": "No security state available."
+                "error": "Chưa có dữ liệu giám sát an ninh."
             }
 
         stats = state.stats
@@ -41,17 +41,19 @@ class SessionSummaryService:
         return f"""
 /no_think
 
-You are an AI Security Supervisor.
+Bạn là AI giám sát an ninh.
 
-Write a concise security session summary based only on this data.
+Luôn trả lời hoàn toàn bằng tiếng Việt.
+Viết bản tóm tắt ngắn gọn cho phiên giám sát, chỉ dựa trên dữ liệu sau.
+Không tự tạo thông tin.
 
-Data:
+Dữ liệu:
 {json.dumps(summary_data, ensure_ascii=False, indent=2)}
 
-Output format:
-- Overall situation
-- Key risks
-- Recommended next action
+Định dạng đầu ra:
+- Tình hình tổng thể
+- Rủi ro chính
+- Hành động tiếp theo được khuyến nghị
 
-Keep it under 120 words.
+Giới hạn dưới 120 từ.
 """

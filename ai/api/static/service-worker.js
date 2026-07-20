@@ -1,4 +1,4 @@
-const CACHE_NAME = "security-ai-shell-v16";
+const CACHE_NAME = "security-ai-shell-v20";
 const APP_SHELL = [
   "/dashboard",
   "/manifest.webmanifest",
@@ -41,6 +41,7 @@ self.addEventListener("fetch", event => {
     "/admin",
     "/cameras",
     "/notifications",
+    "/push",
     "/ws",
     "/alerts",
     "/analytics",
@@ -70,5 +71,62 @@ self.addEventListener("fetch", event => {
 
   event.respondWith(
     caches.match(request).then(cached => cached || fetch(request))
+  );
+});
+
+function showSecurityNotification(data = {}) {
+  const title = data.title || "AI AN NINH";
+  const options = {
+    body: data.body || "Có cảnh báo an ninh mới.",
+    icon: data.icon || "/app-icon.svg",
+    badge: "/app-icon.svg",
+    data: {
+      url: data.url || "/dashboard"
+    },
+    vibrate: [200, 100, 200]
+  };
+
+  if (data.tag) {
+    options.tag = data.tag;
+    options.renotify = true;
+  }
+
+  return self.registration.showNotification(title, options);
+}
+
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  let targetUrl = "/dashboard";
+
+  try {
+    const requestedUrl = new URL(
+      event.notification.data?.url || targetUrl,
+      self.location.origin
+    );
+
+    if (requestedUrl.origin === self.location.origin) {
+      targetUrl = requestedUrl.href;
+    }
+  } catch (error) {
+    targetUrl = "/dashboard";
+  }
+
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true })
+      .then(async clients => {
+        const dashboardClient = clients.find(client => {
+          const clientUrl = new URL(client.url);
+          return clientUrl.origin === self.location.origin;
+        });
+
+        if (dashboardClient) {
+          if ("navigate" in dashboardClient) {
+            await dashboardClient.navigate(targetUrl);
+          }
+          return dashboardClient.focus();
+        }
+
+        return self.clients.openWindow(targetUrl);
+      })
   );
 });

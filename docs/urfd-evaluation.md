@@ -31,7 +31,7 @@ Kết quả được đo ở 5 FPS lấy mẫu trên máy phát triển hiện t
 - Tốc độ rơi dọc: `0.12` chiều cao khung hình/giây.
 - Thời gian xác nhận té: `0.2` giây.
 - Thời gian xác nhận nằm bất động: `0.4` giây.
-- Ngưỡng tốc độ nằm: `35` pixel/giây.
+- Ngưỡng tốc độ nằm: `70` đơn vị chuẩn hóa theo chiều rộng tham chiếu `640` px, tương đương `35 px/s` trên video URFD rộng `320` px.
 - Khoảng dung sai nhiễu chuyển động: `0.5` giây.
 
 Các giá trị thời gian ngắn chỉ phù hợp với clip URFD ngắn. Khi chạy thật nên bắt đầu với `LYING_DURATION_SECONDS=30` và hiệu chỉnh riêng theo góc đặt, độ phân giải và FPS của từng camera.

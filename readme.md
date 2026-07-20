@@ -9,6 +9,7 @@ Hệ thống giám sát camera bằng YOLO, ByteTrackTracker và FastAPI. Pipeli
 - Dùng chung YOLO model giữa các worker để hạn chế bộ nhớ GPU.
 - Detection người, phương tiện, thú nuôi, hành lý và thiết bị; tracking, phân tích hành vi, đánh giá rủi ro và cảnh báo.
 - Nhận diện té ngã và nằm bất động theo chuỗi thời gian; chạy được bằng bbox/motion và có thể bật YOLO11 Pose để tăng độ tin cậy về tư thế.
+- Phân tích cảnh nâng cao gồm tụ tập đông người, đi ngược chiều, hành lý không người trông coi, dấu hiệu nghi đánh nhau và nghi leo trèo.
 - Ghi video theo đoạn, lưu snapshot và xuất incident report PDF.
 - Dashboard realtime, WebSocket và AI Assistant.
 - RBAC `admin`, `operator`, `viewer`, camera ACL và WebSocket lọc theo user.
@@ -18,8 +19,8 @@ Hệ thống giám sát camera bằng YOLO, ByteTrackTracker và FastAPI. Pipeli
 - Operator xác nhận, xử lý, đánh dấu báo động nhầm hoặc mở lại cảnh báo.
 - Dashboard hậu kiểm AI tính tỷ lệ duyệt, báo động nhầm và precision proxy từ phản hồi thật.
 - Audit log ghi nhận thao tác quản trị tài khoản và xử lý cảnh báo.
-- Vùng cấm dạng polygon được vẽ trên dashboard và lưu riêng theo từng camera.
-- Cảnh báo nền theo từng user/camera qua Telegram, SMS Twilio hoặc Zalo OA.
+- Vùng cấm và vùng nằm an toàn dạng polygon được vẽ trên dashboard, lưu riêng theo từng camera.
+- Cảnh báo nền theo từng user/camera và nhiều thiết bị qua Firebase Web Push, Telegram hoặc Zalo OA.
 - Bộ nhớ AI tách riêng theo user và camera, có giới hạn để tránh lộ dữ liệu chéo.
 - SQLite cho local hoặc PostgreSQL cho production.
 - Docker Compose với PostgreSQL và Caddy HTTPS.
@@ -73,13 +74,17 @@ RECORDING_ENABLED=false
 SNAPSHOT_ENABLED=false
 ```
 
-Nhiều camera được khai báo bằng JSON một dòng. Mỗi camera có thể dùng confidence, tốc độ chạy, tốc độ đứng yên, thời gian và ngưỡng té ngã riêng:
+Nhiều camera được khai báo bằng JSON một dòng. Mỗi camera có thể dùng confidence, tốc độ, thời gian, hướng di chuyển và các ngưỡng hành vi riêng. Tốc độ chuyển động được quy đổi về khung hình tham chiếu rộng `640` px trước khi so sánh, nên cùng một chuyển động không đổi nhãn chỉ vì camera có độ phân giải khác:
 
 ```env
 CAMERAS_JSON=[{"id":"front-gate","name":"Cổng chính","source":"rtsp://user:password@192.168.1.100:554/stream1","confidence":0.55,"running_speed_threshold":90,"standing_speed_threshold":6,"standing_duration_seconds":12,"loitering_seconds":18,"fall_confirmation_seconds":0.5,"lying_duration_seconds":30},{"id":"warehouse","name":"Nhà kho","source":"rtsp://user:password@192.168.1.101:554/stream1","confidence":0.65}]
 ```
 
 ID camera chỉ gồm chữ thường, số, `_` và `-`. Không commit `.env` vì URL RTSP chứa tài khoản camera.
+
+`RUNNING_SPEED_THRESHOLD`, `STANDING_SPEED_THRESHOLD` và `LYING_MAX_SPEED_THRESHOLD` dùng đơn vị pixel/giây đã chuẩn hóa theo `MOTION_REFERENCE_WIDTH=640`. Dashboard vẫn hiển thị thêm tốc độ raw để chẩn đoán. Góc phối cảnh vẫn có thể làm tốc độ biểu kiến khác nhau, vì vậy cần kiểm tra ngưỡng riêng từng camera.
+
+`OBJECT_STATE_TTL_SECONDS=30` tự loại state của tracker không còn xuất hiện, giữ bộ nhớ worker ổn định khi camera chạy nhiều giờ hoặc có nhiều người ra/vào.
 
 ### Nhận diện té ngã và nằm bất động
 
@@ -92,9 +97,34 @@ POSE_INTERVAL_FRAMES=2
 FALL_CONFIRMATION_SECONDS=0.4
 LYING_DURATION_SECONDS=30
 LYING_MOTION_GRACE_SECONDS=0.5
+ACTION_MISSING_GRACE_SECONDS=1.0
 ```
 
-`yolo11n-pose.pt` nhẹ và phù hợp demo/edge hơn SlowFast hoặc Video Swin. Đổi lại, baseline chỉ nhận diện tốt hai hành vi té ngã/nằm bất động; đánh nhau, leo rào và hành động phức tạp vẫn cần dataset video gán nhãn cùng model temporal chuyên biệt. Lần chạy đầu, Ultralytics có thể tải model pose nếu file chưa có. Khi deploy offline, tải model trước và đặt đường dẫn cục bộ trong `POSE_MODEL_PATH`.
+`ACTION_MISSING_GRACE_SECONDS` giữ trạng thái té/người nằm trong một khoảng ngắn khi YOLO mất detection do che khuất hoặc tư thế nằm ngang; nên giữ trong khoảng `0.5-1.5` giây để tránh tạo đối tượng “ma”. `yolo11n-pose.pt` nhẹ và phù hợp demo/edge hơn SlowFast hoặc Video Swin. Lần chạy đầu, Ultralytics có thể tải model pose nếu file chưa có. Khi deploy offline, tải model trước và đặt đường dẫn cục bộ trong `POSE_MODEL_PATH`.
+
+### Phân tích hành vi nâng cao
+
+Scene analyzer dùng lịch sử ByteTrack và thời gian xác nhận để phát hiện các tình huống nhiều đối tượng. Mỗi camera có thể ghi đè các ngưỡng sau trong `CAMERAS_JSON`:
+
+```env
+CROWD_COUNT_THRESHOLD=4
+CROWD_CONFIRMATION_SECONDS=3
+WRONG_WAY_DIRECTION_X=1
+WRONG_WAY_DIRECTION_Y=0
+WRONG_WAY_MIN_DISPLACEMENT_RATIO=0.08
+WRONG_WAY_CONFIRMATION_SECONDS=1.5
+UNATTENDED_OBJECT_SECONDS=20
+UNATTENDED_PERSON_DISTANCE_RATIO=0.15
+FIGHT_DISTANCE_RATIO=0.12
+FIGHT_SPEED_THRESHOLD=80
+FIGHT_CONFIRMATION_SECONDS=1.5
+CLIMBING_VERTICAL_RATIO=0.08
+CLIMBING_CONFIRMATION_SECONDS=1
+```
+
+Hướng hợp lệ dùng vector chuẩn hóa theo ảnh: `1,0` là trái sang phải, `-1,0` là phải sang trái, `0,-1` là dưới lên trên. Giữ cả hai giá trị bằng `0` để tắt phát hiện ngược chiều cho camera chưa cấu hình hướng.
+
+Đánh nhau và leo trèo hiện là bộ lọc ứng viên dựa trên khoảng cách, tốc độ, quỹ đạo và polygon nên giao diện luôn ghi **nghi đánh nhau** hoặc **nghi leo trèo**. Chỉ đổi thành kết luận chắc chắn sau khi huấn luyện và đánh giá model temporal trên dataset gán nhãn của môi trường triển khai. YOLO COCO hỗ trợ lớp dao `43`; súng hoặc loại vũ khí riêng cần model tùy chỉnh và cấu hình `GUN_CLASS_IDS`/`WEAPON_CLASS_IDS` tương ứng.
 
 ## Kiểm tra camera thật
 
@@ -140,6 +170,8 @@ Kết quả calibration và giới hạn diễn giải được ghi tại `docs/
 
 Tập kiểm thử độc lập `06-15` dùng `docs/evaluation-urfd-holdout.json`; kết quả và phân tích lỗi được ghi tại `docs/urfd-holdout-evaluation.md`.
 
+Ba video CCTV đi lại thực tế dùng `docs/evaluation-real-world-walking.json`; kết quả cảnh báo nhầm, tracking và profile chuyển động ứng viên được ghi tại `docs/real-world-walking-evaluation.md`.
+
 Sao chép `docs/evaluation-manifest.example.json`, sửa đường dẫn video, polygon, threshold và khoảng thời gian kỳ vọng. Sau đó chạy đúng pipeline YOLO → ByteTrack → Behavior → Pose/Temporal Action → Risk:
 
 ```powershell
@@ -162,11 +194,11 @@ AI_QUALITY_TARGET_REVIEW_COVERAGE=0.80
 
 API: `GET /analytics/ai-quality?camera_id=front-gate&days=30`.
 
-### Vùng cấm theo camera
+### Vùng phân tích theo camera
 
-Chọn camera trên dashboard, bấm **Vẽ vùng cấm**, chọn tối thiểu ba điểm quanh khu vực cần bảo vệ, bấm **Hoàn tất** rồi **Lưu vùng cấm**. Tọa độ được chuẩn hóa từ `0` đến `1`, nên vẫn đúng khi đổi độ phân giải camera. Mỗi camera có cấu hình riêng; user chỉ nhìn thấy camera được ACL cấp quyền. `admin` và `operator` được sửa vùng, `viewer` chỉ xem.
+Chọn camera trên dashboard, chọn **Vùng cấm**, **Vùng nằm an toàn** hoặc **Vùng hàng rào / leo trèo**, bấm **Vẽ**, chọn tối thiểu ba điểm, bấm **Hoàn tất** rồi **Lưu**. Tọa độ được chuẩn hóa từ `0` đến `1`, nên vẫn đúng khi đổi độ phân giải camera. Mỗi camera có cấu hình riêng; user chỉ nhìn thấy camera được ACL cấp quyền. `admin` và `operator` được sửa vùng, `viewer` chỉ xem.
 
-Nếu camera chưa có polygon, AI không phát sinh sự kiện xâm nhập vùng cấm cho camera đó. Có thể giữ các phân tích khác như chạy, đứng lâu và mức rủi ro bình thường.
+`restricted` phát sinh sự kiện xâm nhập vùng cấm. `safe_lying` loại bỏ cảnh báo té/người nằm khi tư thế ngang nằm trong giường, ghế hoặc khu nghỉ hợp lệ. `climb` giới hạn phân tích quỹ đạo đi lên vào đúng hàng rào, cổng hoặc tường cần bảo vệ. Hãy vẽ polygon sát khu vực thực tế để giảm cảnh báo nhầm.
 
 ## Authentication
 
@@ -249,16 +281,48 @@ Phone OTP trên web yêu cầu domain được Firebase cho phép và reCAPTCHA;
 
 Khi dùng số test Firebase `+1 650-555-3434`, thêm `US` vào SMS region allowlist trong development vì số này thuộc vùng `US`; giữ `VN` cho số Việt Nam và bỏ `US` khi không còn kiểm thử. Số test không nhận SMS thật mà dùng mã OTP đã cấu hình trong Firebase Console.
 
+## Trợ lý AI trực tuyến
+
+Project hỗ trợ `ollama`, `groq`, `gemini`, `openai` và chế độ tự động. Với Groq, chatbot mặc định dùng `qwen/qwen3.6-27b` ở chế độ không suy luận để ưu tiên tốc độ, tiếng Việt tự nhiên và hạn chế tự tạo dữ kiện.
+
+```env
+LLM_PROVIDER=groq
+GROQ_API_KEY=replace-with-groq-key
+GROQ_BASE_URL=https://api.groq.com/openai/v1
+GROQ_FAST_MODEL=qwen/qwen3.6-27b
+GROQ_REASONING_MODEL=qwen/qwen3.6-27b
+GROQ_TIMEOUT_SECONDS=30
+```
+
+Không commit API key. Khi Groq chưa hoạt động, giữ `LLM_PROVIDER=ollama` để chatbot tiếp tục dùng model cục bộ.
+
 ## Kênh cảnh báo
 
-Mỗi user tự cấu hình người nhận và mức rủi ro tối thiểu cho từng camera trong mục **Kênh cảnh báo của tôi**. Việc gửi chạy trên worker nền, nên lỗi mạng của Telegram/Twilio/Zalo không chặn pipeline nhận diện camera. Nội dung tin, trạng thái và số lần thử được lưu trong database; worker tự khôi phục tin chưa gửi sau khi server restart và retry lỗi mạng bằng exponential backoff.
+Mỗi user tự cấu hình thiết bị/người nhận và mức rủi ro tối thiểu cho từng camera trong mục **Kênh cảnh báo của tôi**. Việc gửi chạy trên worker nền, nên lỗi mạng của Firebase/Telegram/Zalo không chặn pipeline nhận diện camera. Nội dung tin, trạng thái và số lần thử được lưu trong database; worker tự khôi phục tin chưa gửi sau khi server restart và retry lỗi mạng bằng exponential backoff.
 
 ```env
 NOTIFICATION_MAX_ATTEMPTS=4
 NOTIFICATION_RETRY_BASE_SECONDS=5
 NOTIFICATION_RETRY_MAX_SECONDS=300
 NOTIFICATION_POLL_SECONDS=1
+PUSH_TOKEN_STALE_DAYS=90
 ```
+
+### Firebase Web Push miễn phí
+
+1. Mở **Firebase Console → Project settings → Cloud Messaging**.
+2. Trong **Web Push certificates**, bấm **Generate key pair** và sao chép public key.
+3. Bật **Firebase Cloud Messaging API** cho project nếu Firebase yêu cầu.
+4. Giữ nguyên cấu hình Firebase Web App và service account đang dùng cho Authentication, sau đó thêm vào `.env`:
+
+```env
+FIREBASE_VAPID_PUBLIC_KEY=public-key-tu-web-push-certificates
+PUSH_TOKEN_STALE_DAYS=90
+```
+
+5. Khởi động lại FastAPI, tải lại dashboard bằng `Ctrl+F5`, chọn camera rồi bấm **Bật** tại **Thông báo Web/App** và cho phép thông báo trong trình duyệt.
+
+Web Push chỉ hoạt động trên `localhost` hoặc website HTTPS. Public VAPID key được phép gửi xuống trình duyệt; service-account JSON và private key chỉ được lưu phía server, không commit vào Git. Mỗi trình duyệt có `device_id` riêng, một user có thể bật nhiều thiết bị cho nhiều camera. API không trả FCM registration token về dashboard; token được làm mới khi thiết bị mở lại hệ thống, tự vô hiệu khi Firebase báo token hỏng và hết hạn sau số ngày cấu hình.
 
 ### Telegram miễn phí
 
@@ -278,16 +342,6 @@ Invoke-RestMethod "https://api.telegram.org/bot$env:TELEGRAM_BOT_TOKEN/getUpdate
 ```
 
 Không commit hoặc gửi bot token vào chat công khai. API sử dụng phương thức `sendMessage` của [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage).
-
-### SMS qua Twilio
-
-```env
-TWILIO_ACCOUNT_SID=AC...
-TWILIO_AUTH_TOKEN=...
-TWILIO_FROM_NUMBER=+1...
-```
-
-Nhập số người nhận theo E.164, ví dụ `+84901234567`. Twilio trial chỉ gửi tới số đã xác minh và SMS thật có tính phí; xem [Twilio Messages API](https://www.twilio.com/docs/messaging/api/message-resource).
 
 ### Zalo Official Account
 
@@ -309,7 +363,7 @@ PostgreSQL:
 DATABASE_URL=postgresql+psycopg2://security_ai:password@localhost:5432/security_ai
 ```
 
-Schema được tạo tự động, bao gồm user, camera ACL, polygon vùng cấm, subscription cảnh báo, lịch sử gửi và audit log. Database SQLite cũ được bổ sung các cột alert cần thiết khi khởi động mà không xóa dữ liệu hiện có.
+Schema được tạo tự động, bao gồm user, camera ACL, polygon vùng cấm, subscription cảnh báo, đăng ký Push đa thiết bị, lịch sử gửi và audit log. Database SQLite cũ được bổ sung các cột alert cần thiết khi khởi động mà không xóa dữ liệu hiện có.
 
 ### Vòng đời dữ liệu
 
@@ -391,6 +445,11 @@ Không dùng `docker compose down -v` nếu muốn giữ dữ liệu PostgreSQL.
 - `GET /notifications/subscriptions?camera_id=...`
 - `PUT /notifications/subscriptions`
 - `POST /notifications/test`
+- `GET /push/config`
+- `GET /push/subscriptions?camera_id=...`
+- `POST /push/subscriptions`
+- `DELETE /push/subscriptions`
+- `POST /push/test`
 
 Các URL cũ như `/state` và `/video_feed` vẫn trỏ tới camera mặc định.
 
@@ -419,10 +478,10 @@ Chạy regression test cho auth, API/RBAC, session, Firebase proxy, bộ nhớ A
 ```powershell
 pip install -r requirements-test.txt
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
-python -m compileall -q ai backend tests
+python -m compileall -q ai tests
 ```
 
-Các tình huống tự động gồm user trái quyền, camera ngoài ACL, người chạy vào vùng cấm, cảnh báo nâng cấp/đóng, polygon lõm, video lặp, mất/kết nối lại camera, ẩn mật khẩu RTSP, hậu kiểm AI, retention và retry cảnh báo sau restart. CI yêu cầu coverage tổng tối thiểu 55% và coverage nhóm `VideoStream + ObjectManager + Event + Decision` tối thiểu 75%. Kết quả hiện tại lần lượt là 59% và 81% với 48 regression test.
+Các tình huống tự động gồm user trái quyền, camera ngoài ACL, người chạy vào vùng cấm, chuẩn hóa tốc độ đa độ phân giải, dọn tracker hết hạn, vùng nằm an toàn, vùng leo trèo, đám đông, ngược chiều, hành lý không người trông coi, nghi đánh nhau, nhận diện dao, migration polygon cũ, cảnh báo nâng cấp/đóng, polygon lõm, video lặp, mất/kết nối lại camera, ẩn mật khẩu RTSP, hậu kiểm AI, Firebase Push đa thiết bị, retention và retry cảnh báo sau restart. CI yêu cầu coverage tổng tối thiểu 55% và coverage nhóm `VideoStream + ObjectManager + Event + Decision` tối thiểu 75%. Kết quả hiện tại lần lượt là 66% và 83% với 87 regression test.
 
 Playwright E2E chạy dashboard thật với backend kiểm thử nhẹ, không tải YOLO hay gọi nhà cung cấp bên ngoài:
 
@@ -432,7 +491,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Ba luồng E2E kiểm tra đăng nhập, role admin/operator/viewer, vẽ/lưu vùng cấm và cấu hình Telegram. CI cũng chạy Chromium headless cho các luồng này.
+Năm luồng E2E kiểm tra đăng nhập, role admin/operator/viewer, vẽ/lưu vùng cấm, vùng nằm an toàn, vùng leo trèo, cấu hình Telegram, trạng thái Web Push và hiển thị cảnh báo té ngã Critical. CI cũng chạy Chromium headless cho các luồng này.
 
 ## Kiến trúc
 
@@ -447,11 +506,11 @@ Camera USB/RTSP
     -> Human feedback quality gate + retention policy
     -> FastAPI + RBAC + Camera ACL + WebSocket
     -> Readiness + Prometheus observability
-    -> Telegram / Twilio SMS / Zalo OA
+    -> Firebase Web Push / Telegram / Zalo OA
     -> Firebase Google/Phone hoặc local password
     -> Caddy HTTPS + PWA
 ```
 
-WebRTC và Web Push là lớp tiếp theo. Hai tính năng này sẽ sử dụng identity hiện tại và HTTPS để tránh phát video hoặc gửi cảnh báo cho thiết bị chưa đăng nhập.
+Web Push đã dùng identity, camera ACL và HTTPS/PWA hiện tại. WebRTC là lớp tiếp theo để giảm độ trễ và băng thông khi xem camera qua Internet.
 
 Checklist trước khi public web nằm tại `docs/production-readiness.md`; thứ tự nâng cấp WebRTC, push notification, Edge AI/MLOps và mobile app nằm tại `docs/modernization-roadmap.md`.

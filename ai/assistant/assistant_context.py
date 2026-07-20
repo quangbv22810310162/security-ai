@@ -4,7 +4,7 @@ class AssistantContext:
         if state is None:
             return {
                 "available": False,
-                "message": "No security state available.",
+                "message": "Chưa có dữ liệu giám sát an ninh.",
                 "memory": memory or []
             }
 

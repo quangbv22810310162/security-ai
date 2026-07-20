@@ -222,7 +222,7 @@ class AuthService:
 
         if user is None or not user["is_active"]:
             raise RegistrationError(
-                "User account is unavailable.",
+                "Tài khoản người dùng chưa sẵn sàng.",
                 status_code=403
             )
 
@@ -259,7 +259,7 @@ class AuthService:
 
     def create_user(self, username, password, role, camera_ids):
         if role not in VALID_ROLES:
-            raise RegistrationError("Invalid user role.")
+            raise RegistrationError("Vai trò người dùng không hợp lệ.")
 
         normalized_username = self._validate_username(username)
         self._validate_password(password)
@@ -293,13 +293,13 @@ class AuthService:
         camera_ids
     ):
         if role not in VALID_ROLES:
-            raise RegistrationError("Invalid user role.")
+            raise RegistrationError("Vai trò người dùng không hợp lệ.")
 
         user = self.user_repository.get_by_id(user_id)
 
         if user is None:
             raise RegistrationError(
-                "User not found.",
+                "Không tìm thấy người dùng.",
                 status_code=404
             )
 
@@ -341,7 +341,7 @@ class AuthService:
 
         if user is None:
             raise RegistrationError(
-                "User not found.",
+                "Không tìm thấy người dùng.",
                 status_code=404
             )
 
@@ -385,7 +385,7 @@ class AuthService:
 
         if user is None or not user["is_active"]:
             raise RegistrationError(
-                "User account is unavailable.",
+                "Tài khoản người dùng chưa sẵn sàng.",
                 status_code=403
             )
 
@@ -544,7 +544,7 @@ class AuthService:
         if not hmac.compare_digest(str(code), self.registration_code):
             self._record_failure(client_id)
             raise RegistrationError(
-                "Invalid registration code.",
+                "Mã đăng ký không hợp lệ.",
                 status_code=403
             )
 

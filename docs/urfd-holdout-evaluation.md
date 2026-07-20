@@ -45,6 +45,23 @@ Giá trị cảnh báo nhầm/giờ bị khuếch đại vì tập video chỉ d
 - Cần bổ sung vùng nằm an toàn do người dùng vẽ theo từng camera, ổn định track khi người nằm ngang và xử lý clip kết thúc ngay sau cú té.
 - Sau khi dùng kết quả này để cải tiến, tập `06-15` trở thành tập phân tích/validation. Báo cáo cuối phải dùng tập chưa xem, ví dụ `fall-16` đến `fall-30` và `adl-16` đến `adl-40`, làm final holdout.
 
+## Cải tiến sau phân tích
+
+- Dashboard và API hỗ trợ hai polygon độc lập theo camera: `restricted` và `safe_lying`.
+- Tư thế nằm ngang trong `safe_lying` được loại khỏi cảnh báo té/người nằm; vùng cấm và các hành vi khác vẫn hoạt động bình thường.
+- Trạng thái `possible_fall`, `fall_detected` và `lying_still` được giữ ngắn hạn khi detector mất người, cấu hình bằng `ACTION_MISSING_GRACE_SECONDS`.
+- Các thay đổi này phải được đánh giá lại trên tập validation `06-15`; chỉ tập chưa xem mới được dùng làm số liệu cuối của đồ án.
+
+### Kết quả validation sau cải tiến
+
+| Cấu hình | TP | FP | FN | Precision | Recall | F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline trước cải tiến | 14 | 4 | 4 | 0,7778 | 0,7778 | 0,7778 |
+| Giữ track khi mất detection | 16 | 5 | 2 | 0,7619 | 0,8889 | 0,8205 |
+| Giữ track + vùng giường an toàn ở `adl-10`, `adl-11` | 16 | 1 | 2 | 0,9412 | 0,8889 | 0,9143 |
+
+Khoảng giữ track khôi phục hai sự kiện nhưng tạo thêm một dự đoán `lying_still` ở cuối `fall-13`; clip này có người nằm sau cú té nhưng nhãn ban đầu cố ý không chứa sự kiện nằm vì video kết thúc sớm. Polygon giường loại toàn bộ bốn cảnh báo nhầm ở `adl-10` và `adl-11`. Các con số này chỉ dùng xác nhận hướng cải tiến trên tập đã phân tích, không dùng làm kết quả tổng quát hóa cuối cùng.
+
 ## Chạy lại
 
 ```powershell

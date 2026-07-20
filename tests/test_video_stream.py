@@ -58,6 +58,10 @@ class VideoStreamTests(unittest.TestCase):
             health["thresholds"]["running_speed_threshold"],
             70
         )
+        self.assertEqual(
+            health["thresholds"]["motion_reference_width"],
+            AppSettings.MOTION_REFERENCE_WIDTH
+        )
         frame = stream._build_status_frame()
         self.assertIsInstance(frame, bytes)
         self.assertGreater(len(frame), 100)

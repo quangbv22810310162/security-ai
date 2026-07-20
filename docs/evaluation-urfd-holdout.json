@@ -4,6 +4,7 @@
     "person_lying_still"
   ],
   "default_thresholds": {
+    "motion_reference_width": 640,
     "confidence": 0.15,
     "pose_enabled": true,
     "fall_aspect_ratio_threshold": 0.9,
@@ -13,7 +14,7 @@
     "fall_drop_window_seconds": 2,
     "fall_alert_hold_seconds": 2,
     "lying_duration_seconds": 0.4,
-    "lying_max_speed_threshold": 35,
+    "lying_max_speed_threshold": 70,
     "lying_motion_grace_seconds": 0.5,
     "evaluation_event_cooldown_seconds": 3
   },

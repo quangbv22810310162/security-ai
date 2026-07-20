@@ -32,7 +32,8 @@ class ActionRecognitionTests(unittest.TestCase):
             fall_alert_hold_seconds=3,
             lying_duration_seconds=3,
             lying_max_speed_threshold=12,
-            lying_motion_grace_seconds=0.5
+            lying_motion_grace_seconds=0.5,
+            action_missing_grace_seconds=1.0
         )
 
     def test_bbox_motion_confirms_fall_then_lying_still(self):
@@ -198,6 +199,88 @@ class ActionRecognitionTests(unittest.TestCase):
 
         self.assertEqual(lying.action, "lying_still")
 
+    def test_safe_lying_zone_suppresses_fall_and_lying_alerts(self):
+        service = ActionRecognitionService(self.thresholds)
+        horizontal = self._state(
+            (20, 190, 180, 250),
+            (100, 220)
+        )
+        horizontal.in_safe_lying_zone = True
+
+        service.process(
+            [self._state((40, 20, 80, 180), (60, 100))],
+            frame_shape=(400, 300, 3),
+            now=0
+        )
+        suppressed = service.process(
+            [horizontal],
+            frame_shape=(400, 300, 3),
+            now=0.5
+        )[0]
+        still_suppressed = service.process(
+            [horizontal],
+            frame_shape=(400, 300, 3),
+            now=4
+        )[0]
+
+        self.assertEqual(suppressed.action, "normal")
+        self.assertEqual(still_suppressed.action, "normal")
+        self.assertTrue(
+            still_suppressed.action_evidence[
+                "suppressed_by_safe_zone"
+            ]
+        )
+
+    def test_confirmed_fall_is_retained_during_detection_gap(self):
+        thresholds = SimpleNamespace(
+            **{
+                **vars(self.thresholds),
+                "fall_confirmation_seconds": 0.2,
+                "lying_duration_seconds": 0.4
+            }
+        )
+        service = ActionRecognitionService(thresholds)
+        standing = self._state((40, 20, 80, 180), (60, 100))
+        falling = self._state((20, 190, 180, 250), (100, 220))
+        falling.speed = 100
+        fallen = self._state((20, 190, 180, 250), (100, 220))
+
+        service.process(
+            [standing],
+            frame_shape=(400, 300, 3),
+            now=0
+        )
+        service.process(
+            [falling],
+            frame_shape=(400, 300, 3),
+            now=0.2
+        )
+        confirmed = service.process(
+            [fallen],
+            frame_shape=(400, 300, 3),
+            now=0.4
+        )[0]
+        service.process([], frame_shape=(400, 300, 3), now=0.6)
+        retained = service.process(
+            [],
+            frame_shape=(400, 300, 3),
+            now=0.8
+        )[0]
+        expired = service.process(
+            [],
+            frame_shape=(400, 300, 3),
+            now=1.5
+        )
+
+        self.assertEqual(confirmed.action, "fall_detected")
+        self.assertEqual(retained.action, "lying_still")
+        self.assertTrue(
+            retained.action_evidence[
+                "retained_during_detection_gap"
+            ]
+        )
+        self.assertEqual(expired, [])
+
     def test_pose_estimator_matches_pose_to_tracker_by_iou(self):
         keypoints = np.zeros((1, 17, 3), dtype=float)
         keypoints[:, :, 2] = 0.9
@@ -264,7 +347,7 @@ class ActionRecognitionTests(unittest.TestCase):
             object_type=ObjectType.PERSON,
             risk_level=RiskLevel.CRITICAL,
             score=0.98,
-            reason="Person is lying still for 45.0 seconds"
+            reason="Người đã nằm bất động trong 45.0 giây"
         )
         officer = SecurityOfficer().analyze(
             [behavior],
@@ -282,7 +365,7 @@ class ActionRecognitionTests(unittest.TestCase):
         )
 
         self.assertEqual(officer.risk_level, "CRITICAL")
-        self.assertIn("medical emergency", officer.recommendation)
+        self.assertIn("khẩn cấp y tế", officer.recommendation)
         self.assertEqual(state.stats["critical_risk"], 1)
         self.assertEqual(state.stats["high_risk"], 1)
         self.assertEqual(state.stats["lying_people"], 1)
@@ -298,6 +381,7 @@ class ActionRecognitionTests(unittest.TestCase):
             center=center,
             speed=0.0,
             avg_speed=0.0,
+            in_safe_lying_zone=False,
             status="normal"
         )
 

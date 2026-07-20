@@ -39,7 +39,7 @@ class FirebaseAuthService:
 
         if not self.available:
             raise FirebaseAuthenticationError(
-                self.last_error or "Firebase Admin SDK is unavailable.",
+                self.last_error or "Bộ quản trị Firebase chưa sẵn sàng.",
                 status_code=503
             )
 
@@ -51,7 +51,7 @@ class FirebaseAuthService:
             )
         except Exception as error:
             raise FirebaseAuthenticationError(
-                "Invalid Firebase identity.",
+                "Danh tính Firebase không hợp lệ.",
                 status_code=401
             )
 
@@ -62,7 +62,7 @@ class FirebaseAuthService:
             "client": self.client_config if self.enabled else {},
             "sdk_version": self.sdk_version,
             "error": (
-                "Firebase Admin SDK is unavailable."
+                "Bộ quản trị Firebase chưa sẵn sàng."
                 if self.enabled and not self.available
                 else None
             )

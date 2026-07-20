@@ -26,7 +26,18 @@ class ZoneAnalyzer:
             return {
                 "in_restricted_zone": self._inside_configured_zone(
                     center_x,
-                    center_y
+                    center_y,
+                    "restricted"
+                ),
+                "in_safe_lying_zone": self._inside_configured_zone(
+                    center_x,
+                    center_y,
+                    "safe_lying"
+                ),
+                "in_climb_zone": self._inside_configured_zone(
+                    center_x,
+                    center_y,
+                    "climb"
                 )
             }
 
@@ -38,10 +49,12 @@ class ZoneAnalyzer:
         )
 
         return {
-            "in_restricted_zone": in_zone
+            "in_restricted_zone": in_zone,
+            "in_safe_lying_zone": False,
+            "in_climb_zone": False
         }
 
-    def _inside_configured_zone(self, center_x, center_y):
+    def _inside_configured_zone(self, center_x, center_y, zone_type):
         if not self.frame_width or not self.frame_height:
             return False
 
@@ -53,6 +66,7 @@ class ZoneAnalyzer:
         return any(
             self._point_in_polygon(point, zone["points"])
             for zone in self.zone_provider.get(self.camera_id)
+            if zone.get("type", "restricted") == zone_type
         )
 
     @staticmethod

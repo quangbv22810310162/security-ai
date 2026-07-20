@@ -21,6 +21,9 @@ class TrackedObject:
 
     speed: float = 0.0
     avg_speed: float = 0.0
+    normalized_speed: float = 0.0
+    normalized_avg_speed: float = 0.0
+    motion_scale: float = 1.0
     duration: float = 0.0
 
     running_count: int = 0
@@ -29,7 +32,18 @@ class TrackedObject:
     status: str = "normal"
 
     in_restricted_zone: bool = False
+    in_safe_lying_zone: bool = False
+    in_climb_zone: bool = False
     is_loitering: bool = False
+    wrong_way: bool = False
+    crowd_detected: bool = False
+    crowd_anchor: bool = False
+    crowd_size: int = 0
+    unattended_object: bool = False
+    unattended_duration: float = 0.0
+    suspected_fight: bool = False
+    fight_anchor: bool = False
+    suspected_climbing: bool = False
     bbox: Tuple[float, float, float, float] = (
         0.0,
         0.0,

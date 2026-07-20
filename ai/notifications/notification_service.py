@@ -3,11 +3,16 @@ import threading
 import time
 from datetime import datetime
 
+from localization.vietnamese import (
+    object_label,
+    risk_label,
+    translate_legacy_text
+)
 from notifications.notification_repository import NotificationRepository
 from notifications.providers import (
+    FirebasePushProvider,
     NotificationProviderError,
     TelegramProvider,
-    TwilioSmsProvider,
     ZaloOaProvider
 )
 from settings.app_settings import AppSettings
@@ -15,7 +20,8 @@ from settings.app_settings import AppSettings
 
 class NotificationService:
 
-    valid_channels = {"telegram", "sms", "zalo"}
+    valid_channels = {"telegram", "zalo", "push"}
+    subscription_channels = {"telegram", "zalo"}
     valid_risks = {"medium", "high", "critical"}
 
     def __init__(self, repository=None, settings=AppSettings):
@@ -39,17 +45,23 @@ class NotificationService:
                 settings.TELEGRAM_BOT_TOKEN,
                 timeout
             ),
-            "sms": TwilioSmsProvider(
-                settings.TWILIO_ACCOUNT_SID,
-                settings.TWILIO_AUTH_TOKEN,
-                settings.TWILIO_FROM_NUMBER,
-                timeout
-            ),
             "zalo": ZaloOaProvider(
                 settings.ZALO_OA_ACCESS_TOKEN,
                 timeout
+            ),
+            "push": FirebasePushProvider(
+                settings.FIREBASE_PROJECT_ID,
+                settings.FIREBASE_VAPID_PUBLIC_KEY,
+                settings.PUBLIC_BASE_URL
             )
         }
+        self.repository.deactivate_unsupported_channels(
+            self.subscription_channels
+        )
+        stale_days = max(1, settings.PUSH_TOKEN_STALE_DAYS)
+        self.repository.deactivate_stale_push(
+            time.time() - (stale_days * 86400)
+        )
         self.stop_event = threading.Event()
         self.worker = None
 
@@ -101,7 +113,7 @@ class NotificationService:
         destination = str(destination or "").strip()
         minimum_risk = str(minimum_risk or "").strip().lower()
 
-        if channel not in self.valid_channels:
+        if channel not in self.subscription_channels:
             raise ValueError("Kênh cảnh báo không hợp lệ.")
 
         if minimum_risk not in self.valid_risks:
@@ -109,7 +121,6 @@ class NotificationService:
 
         patterns = {
             "telegram": r"^(?:-?\d+|@[A-Za-z0-9_]{5,})$",
-            "sms": r"^\+[1-9]\d{7,14}$",
             "zalo": r"^\d{5,64}$"
         }
 
@@ -150,6 +161,75 @@ class NotificationService:
             bool(is_active)
         )
 
+    def save_push_subscription(
+        self,
+        user_id,
+        camera_id,
+        device_id,
+        registration_target,
+        device_name,
+        platform,
+        minimum_risk
+    ):
+        device_id = str(device_id or "").strip()
+        registration_target = str(registration_target or "").strip()
+        device_name = str(device_name or "Trình duyệt web").strip()
+        platform = str(platform or "web").strip().lower()
+        minimum_risk = str(minimum_risk or "").strip().lower()
+
+        if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", device_id):
+            raise ValueError("Mã thiết bị không hợp lệ.")
+
+        if not 20 <= len(registration_target) <= 4096:
+            raise ValueError("Firebase registration token không hợp lệ.")
+
+        if not device_name or len(device_name) > 128:
+            raise ValueError("Tên thiết bị không hợp lệ.")
+
+        if platform not in {"web", "android", "ios"}:
+            raise ValueError("Nền tảng thiết bị không hợp lệ.")
+
+        if minimum_risk not in self.valid_risks:
+            raise ValueError("Mức rủi ro tối thiểu không hợp lệ.")
+
+        if not self.enabled or not self.providers["push"].configured:
+            raise ValueError("Máy chủ chưa cấu hình Firebase Web Push.")
+
+        return self.repository.upsert_push(
+            user_id,
+            camera_id,
+            device_id,
+            registration_target,
+            device_name,
+            platform,
+            minimum_risk,
+            True
+        )
+
+    def send_push_test(self, user_id, camera_id, device_id, camera_name):
+        subscription = self.repository.get_push_subscription(
+            user_id,
+            camera_id,
+            device_id
+        )
+
+        if subscription is None or not subscription["is_active"]:
+            raise ValueError("Thiết bị này chưa bật thông báo cho camera.")
+
+        provider = self.providers["push"]
+
+        if not self.enabled or not provider.configured:
+            raise ValueError("Máy chủ chưa cấu hình Firebase Web Push.")
+
+        provider.send(
+            subscription["registration_target"],
+            (
+                "AI AN NINH - THÔNG BÁO KIỂM TRA\n"
+                f"Camera: {camera_name}\n"
+                "Thiết bị đã nhận cảnh báo Web Push thành công."
+            )
+        )
+
     def enqueue_alert(
         self,
         alert_id,
@@ -165,6 +245,11 @@ class NotificationService:
             camera_id,
             alert.risk_level
         )
+        subscriptions = [
+            subscription
+            for subscription in subscriptions
+            if subscription["channel"] in self.valid_channels
+        ]
 
         if not subscriptions:
             return
@@ -186,7 +271,7 @@ class NotificationService:
     def send_test(self, channel, destination, camera_name):
         channel = str(channel or "").strip().lower()
 
-        if channel not in self.valid_channels:
+        if channel not in self.subscription_channels:
             raise ValueError("Kênh cảnh báo không hợp lệ.")
 
         provider = self.providers[channel]
@@ -199,7 +284,7 @@ class NotificationService:
         provider.send(
             destination,
             (
-                "SECURITY AI - Tin nhắn kiểm tra\n"
+                "AI AN NINH - TIN NHẮN KIỂM TRA\n"
                 f"Camera: {camera_name}\n"
                 "Kênh cảnh báo đã kết nối thành công."
             )
@@ -233,11 +318,27 @@ class NotificationService:
         attempt_count = int(delivery.get("attempt_count") or 0) + 1
 
         try:
-            provider = self.providers[delivery["channel"]]
+            provider = self.providers.get(delivery["channel"])
+
+            if provider is None:
+                raise NotificationProviderError(
+                    "Kênh cảnh báo không còn được hỗ trợ.",
+                    retryable=False
+                )
+
             provider.send(delivery["destination"], delivery["message"])
             self.repository.mark_sent(delivery["id"], attempt_count)
         except Exception as error:
             retryable = getattr(error, "retryable", True)
+
+            if (
+                delivery["channel"] == "push"
+                and getattr(error, "invalid_destination", False)
+            ):
+                self.repository.deactivate_push_target(
+                    delivery["destination"],
+                    error
+                )
 
             if retryable and attempt_count < self.max_attempts:
                 delay = min(
@@ -259,15 +360,18 @@ class NotificationService:
             )
 
     def _alert_message(self, camera_id, camera_name, alert, has_snapshot):
-        risk = alert.risk_level.upper()
+        risk = risk_label(alert.risk_level)
         timestamp = datetime.fromtimestamp(alert.timestamp).strftime(
             "%d/%m/%Y %H:%M:%S"
         )
         lines = [
-            f"SECURITY AI - CẢNH BÁO {risk}",
+            f"AI AN NINH - CẢNH BÁO {risk}",
             f"Camera: {camera_name} ({camera_id})",
-            f"Đối tượng: {alert.object_type} #{alert.tracker_id}",
-            f"Lý do: {alert.reason}",
+            (
+                f"Đối tượng: {object_label(alert.object_type)} "
+                f"#{alert.tracker_id}"
+            ),
+            f"Lý do: {translate_legacy_text(alert.reason)}",
             f"Thời gian: {timestamp}"
         ]
 
@@ -282,7 +386,6 @@ class NotificationService:
     def _destination_error(channel):
         return {
             "telegram": "Telegram Chat ID không hợp lệ.",
-            "sms": "Số SMS phải ở định dạng quốc tế, ví dụ +84901234567.",
             "zalo": "Zalo UID không hợp lệ."
         }[channel]
 

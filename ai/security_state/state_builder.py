@@ -36,13 +36,61 @@ class StateBuilder:
                 "duration": round(state.duration, 1),
                 "speed": round(state.speed, 1),
                 "avg_speed": round(state.avg_speed, 1),
+                "normalized_speed": round(
+                    getattr(state, "normalized_speed", state.speed),
+                    1
+                ),
+                "normalized_avg_speed": round(
+                    getattr(
+                        state,
+                        "normalized_avg_speed",
+                        state.avg_speed
+                    ),
+                    1
+                ),
+                "motion_scale": round(
+                    getattr(state, "motion_scale", 1.0),
+                    4
+                ),
                 "risk_level": (
                     risk.risk_level.value
                     if risk
                     else "none"
                 ),
                 "in_restricted_zone": state.in_restricted_zone,
+                "in_safe_lying_zone": getattr(
+                    state,
+                    "in_safe_lying_zone",
+                    False
+                ),
                 "is_loitering": state.is_loitering,
+                "in_climb_zone": getattr(state, "in_climb_zone", False),
+                "wrong_way": getattr(state, "wrong_way", False),
+                "crowd_detected": getattr(
+                    state,
+                    "crowd_detected",
+                    False
+                ),
+                "crowd_size": getattr(state, "crowd_size", 0),
+                "unattended_object": getattr(
+                    state,
+                    "unattended_object",
+                    False
+                ),
+                "unattended_duration": round(
+                    getattr(state, "unattended_duration", 0.0),
+                    1
+                ),
+                "suspected_fight": getattr(
+                    state,
+                    "suspected_fight",
+                    False
+                ),
+                "suspected_climbing": getattr(
+                    state,
+                    "suspected_climbing",
+                    False
+                ),
                 "action": getattr(state, "action", "normal"),
                 "action_confidence": round(
                     getattr(state, "action_confidence", 0.0),
@@ -149,6 +197,29 @@ class StateBuilder:
                 1
                 for item in behavior_states
                 if getattr(item, "action", "normal") == "lying_still"
+            ),
+            "wrong_way": sum(
+                1
+                for item in behavior_states
+                if getattr(item, "wrong_way", False)
+            ),
+            "crowds": int(any(
+                getattr(item, "crowd_detected", False)
+                for item in behavior_states
+            )),
+            "unattended_objects": sum(
+                1
+                for item in behavior_states
+                if getattr(item, "unattended_object", False)
+            ),
+            "possible_fights": int(any(
+                getattr(item, "suspected_fight", False)
+                for item in behavior_states
+            )),
+            "possible_climbing": sum(
+                1
+                for item in behavior_states
+                if getattr(item, "suspected_climbing", False)
             )
         }
 

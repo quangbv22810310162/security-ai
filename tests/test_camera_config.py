@@ -25,10 +25,17 @@ class CameraConfigTests(unittest.TestCase):
                 "standing_speed_threshold": 4,
                 "standing_duration_seconds": 20,
                 "loitering_seconds": 30,
+                "crowd_count_threshold": 6,
+                "wrong_way_direction_x": 1,
+                "wrong_way_direction_y": 0,
+                "unattended_object_seconds": 45,
+                "fight_confirmation_seconds": 2.5,
+                "climbing_confirmation_seconds": 1.5,
                 "fall_aspect_ratio_threshold": 1.25,
                 "fall_confirmation_seconds": 0.7,
                 "lying_duration_seconds": 25,
-                "lying_motion_grace_seconds": 0.8
+                "lying_motion_grace_seconds": 0.8,
+                "action_missing_grace_seconds": 1.2
             }
         ]
 
@@ -44,10 +51,17 @@ class CameraConfigTests(unittest.TestCase):
         self.assertEqual(config.standing_speed_threshold, 4)
         self.assertEqual(config.standing_duration_seconds, 20)
         self.assertEqual(config.loitering_seconds, 30)
+        self.assertEqual(config.crowd_count_threshold, 6)
+        self.assertEqual(config.wrong_way_direction_x, 1)
+        self.assertEqual(config.wrong_way_direction_y, 0)
+        self.assertEqual(config.unattended_object_seconds, 45)
+        self.assertEqual(config.fight_confirmation_seconds, 2.5)
+        self.assertEqual(config.climbing_confirmation_seconds, 1.5)
         self.assertEqual(config.fall_aspect_ratio_threshold, 1.25)
         self.assertEqual(config.fall_confirmation_seconds, 0.7)
         self.assertEqual(config.lying_duration_seconds, 25)
         self.assertEqual(config.lying_motion_grace_seconds, 0.8)
+        self.assertEqual(config.action_missing_grace_seconds, 1.2)
 
     def test_invalid_camera_confidence_is_rejected(self):
         configs = [

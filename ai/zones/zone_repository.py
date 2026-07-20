@@ -54,6 +54,7 @@ class ZoneRepository:
                     insert(table).values(
                         camera_id=camera_id,
                         name=zone["name"],
+                        zone_type=zone.get("type", "restricted"),
                         points_json=json.dumps(
                             zone["points"],
                             ensure_ascii=False,
@@ -74,6 +75,7 @@ class ZoneRepository:
             "id": row["id"],
             "camera_id": row["camera_id"],
             "name": row["name"],
+            "type": row.get("zone_type") or "restricted",
             "points": json.loads(row["points_json"]),
             "is_active": bool(row["is_active"]),
             "created_by_username": row["created_by_username"],

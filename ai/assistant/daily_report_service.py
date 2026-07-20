@@ -18,19 +18,21 @@ class DailyReportService:
         return f"""
 /no_think
 
-You are an AI Security Supervisor.
+Bạn là AI giám sát an ninh.
 
-Create a daily security report from the incident list below.
+Luôn trả lời hoàn toàn bằng tiếng Việt.
+Tạo báo cáo an ninh hằng ngày từ danh sách sự cố bên dưới.
+Chỉ sử dụng dữ liệu được cung cấp và không tự tạo thông tin.
 
-Incident Data:
+Dữ liệu sự cố:
 {json.dumps(data, ensure_ascii=False, indent=2)}
 
-Output format:
-1. Daily Overview
-2. Total Incidents
-3. High Risk Incidents
-4. Common Patterns
-5. Recommended Improvements
+Định dạng đầu ra:
+1. Tổng quan trong ngày
+2. Tổng số sự cố
+3. Sự cố rủi ro cao
+4. Mẫu hành vi thường gặp
+5. Đề xuất cải tiến
 
-Keep it under 180 words.
+Giới hạn dưới 180 từ.
 """

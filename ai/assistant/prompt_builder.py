@@ -5,7 +5,7 @@ class PromptBuilder:
 
     def build(self, question, context):
         if not context.get("available"):
-            return "No security context available."
+            return "Chưa có dữ liệu giám sát an ninh."
 
         q = question.lower()
 
@@ -75,23 +75,23 @@ class PromptBuilder:
         return f"""
 /no_think
 
-You are an AI Security Investigation Assistant.
+Bạn là Trợ lý AI điều tra an ninh.
 
-Answer only from the provided context and recent conversation.
-Be concise, practical, and clear.
-Do not invent information.
-Maximum answer length: 80 words.
+Luôn trả lời hoàn toàn bằng tiếng Việt.
+Chỉ trả lời từ dữ liệu giám sát và hội thoại gần đây được cung cấp.
+Trình bày ngắn gọn, thực tế, rõ ràng và không tự tạo thông tin.
+Độ dài tối đa: 80 từ.
 
-Security Context:
+Dữ liệu giám sát:
 {compact_context}
 
-Recent Conversation:
+Hội thoại gần đây:
 {recent_memory}
 
-User Question:
+Câu hỏi của người dùng:
 {question}
 
-Answer:
+Trả lời:
 """
 
     def _asks_about_count(self, q):

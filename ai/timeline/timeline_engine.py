@@ -1,5 +1,13 @@
 import time
 
+from localization.vietnamese import (
+    action_label,
+    alert_status_label,
+    event_label,
+    risk_label,
+    translate_legacy_text
+)
+
 
 class TimelineEngine:
 
@@ -30,8 +38,8 @@ class TimelineEngine:
                     "level": "info",
                     "tracker_id": event.tracker_id,
                     "object_type": event.object_type.value,
-                    "title": event.event_type.value,
-                    "message": event.message
+                    "title": event_label(event.event_type),
+                    "message": translate_legacy_text(event.message)
                 })
 
         for risk in risk_states:
@@ -47,8 +55,11 @@ class TimelineEngine:
                     "level": risk.risk_level.value,
                     "tracker_id": risk.tracker_id,
                     "object_type": risk.object_type.value,
-                    "title": f"Risk changed to {risk.risk_level.value}",
-                    "message": risk.reason
+                    "title": (
+                        f"Mức rủi ro chuyển thành "
+                        f"{risk_label(risk.risk_level)}"
+                    ),
+                    "message": translate_legacy_text(risk.reason)
                 })
 
         for decision in decisions:
@@ -64,8 +75,8 @@ class TimelineEngine:
                     "level": decision.risk_level,
                     "tracker_id": decision.tracker_id,
                     "object_type": decision.object_type,
-                    "title": f"Decision: {decision.action}",
-                    "message": decision.reason
+                    "title": f"Quyết định: {action_label(decision.action)}",
+                    "message": translate_legacy_text(decision.reason)
                 })
 
         for alert in alerts:
@@ -81,8 +92,10 @@ class TimelineEngine:
                     "level": alert.risk_level,
                     "tracker_id": alert.tracker_id,
                     "object_type": alert.object_type,
-                    "title": f"Alert {alert.status.value}",
-                    "message": alert.reason
+                    "title": (
+                        f"Cảnh báo {alert_status_label(alert.status)}"
+                    ),
+                    "message": translate_legacy_text(alert.reason)
                 })
 
         if new_items:

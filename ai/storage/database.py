@@ -119,6 +119,12 @@ camera_zones_table = Table(
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("camera_id", String(64), nullable=False),
     Column("name", String(64), nullable=False),
+    Column(
+        "zone_type",
+        String(32),
+        nullable=False,
+        default="restricted"
+    ),
     Column("points_json", Text, nullable=False),
     Column("is_active", Boolean, nullable=False, default=True),
     Column("created_by_user_id", Integer),
@@ -146,6 +152,33 @@ notification_subscriptions_table = Table(
     UniqueConstraint("user_id", "camera_id", "channel")
 )
 
+push_subscriptions_table = Table(
+    "push_subscriptions",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column(
+        "user_id",
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False
+    ),
+    Column("camera_id", String(64), nullable=False),
+    Column("device_id", String(64), nullable=False),
+    Column("registration_target", Text, nullable=False),
+    Column("token_hash", String(64), nullable=False),
+    Column("device_name", String(128), nullable=False, default="Web browser"),
+    Column("platform", String(32), nullable=False, default="web"),
+    Column("minimum_risk", String(32), nullable=False, default="high"),
+    Column("is_active", Boolean, nullable=False, default=True),
+    Column("last_error", Text),
+    Column("created_at", Float, nullable=False),
+    Column("updated_at", Float, nullable=False),
+    Column("last_seen_at", Float, nullable=False),
+    Column("invalidated_at", Float),
+    UniqueConstraint("user_id", "camera_id", "device_id"),
+    UniqueConstraint("user_id", "camera_id", "token_hash")
+)
+
 notification_deliveries_table = Table(
     "notification_deliveries",
     metadata,
@@ -155,7 +188,7 @@ notification_deliveries_table = Table(
     Column("user_id", Integer, nullable=False),
     Column("camera_id", String(64), nullable=False),
     Column("channel", String(32), nullable=False),
-    Column("destination", String(128), nullable=False),
+    Column("destination", Text, nullable=False),
     Column("message", Text, nullable=False),
     Column("status", String(32), nullable=False, default="pending"),
     Column("error", Text),
@@ -208,6 +241,7 @@ class Database:
         self.notification_subscriptions = (
             notification_subscriptions_table
         )
+        self.push_subscriptions = push_subscriptions_table
         self.notification_deliveries = notification_deliveries_table
 
     def _migrate_existing_tables(self):
@@ -308,6 +342,23 @@ class Database:
 
         inspector = inspect(self.engine)
 
+        if inspector.has_table("camera_zones"):
+            zone_columns = {
+                column["name"]
+                for column in inspector.get_columns("camera_zones")
+            }
+
+            if "zone_type" not in zone_columns:
+                with self.engine.begin() as connection:
+                    connection.execute(
+                        text(
+                            "ALTER TABLE camera_zones ADD COLUMN "
+                            "zone_type VARCHAR(32) DEFAULT 'restricted'"
+                        )
+                    )
+
+        inspector = inspect(self.engine)
+
         if inspector.has_table("notification_deliveries"):
             delivery_columns = {
                 column["name"]
@@ -343,6 +394,30 @@ class Database:
                             "error = 'Legacy delivery has no message body' "
                             "WHERE status IN "
                             "('pending', 'retrying', 'sending')"
+                        )
+                    )
+
+            destination_column = next(
+                (
+                    column
+                    for column in inspector.get_columns(
+                        "notification_deliveries"
+                    )
+                    if column["name"] == "destination"
+                ),
+                None
+            )
+
+            if (
+                destination_column is not None
+                and self.engine.dialect.name == "postgresql"
+                and not isinstance(destination_column["type"], Text)
+            ):
+                with self.engine.begin() as connection:
+                    connection.execute(
+                        text(
+                            "ALTER TABLE notification_deliveries "
+                            "ALTER COLUMN destination TYPE TEXT"
                         )
                     )
 

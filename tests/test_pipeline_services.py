@@ -44,6 +44,20 @@ class PipelineServiceTests(unittest.TestCase):
         invalid = self._detections([0, 0, 10, 10], tracker_id=-1)
         self.assertEqual(manager.update(invalid), [])
 
+    def test_object_manager_removes_stale_tracker_state(self):
+        manager = ObjectManager(object_ttl_seconds=1)
+        manager.update(
+            self._detections([0, 0, 10, 10]),
+            current_time=0
+        )
+        empty = SimpleNamespace(tracker_id=None)
+
+        manager.update(empty, current_time=0.5)
+        self.assertEqual(len(manager.objects), 1)
+
+        manager.update(empty, current_time=1.1)
+        self.assertEqual(manager.objects, {})
+
     def test_event_service_maps_security_scenarios(self):
         states = [
             self._state(
@@ -105,9 +119,9 @@ class PipelineServiceTests(unittest.TestCase):
         )
 
         self.assertEqual(fall.risk_level, RiskLevel.HIGH)
-        self.assertEqual(fall.reason, "Person fall detected")
+        self.assertEqual(fall.reason, "Phát hiện người té ngã")
         self.assertEqual(lying.risk_level, RiskLevel.CRITICAL)
-        self.assertIn("45.0 seconds", lying.reason)
+        self.assertIn("45.0 giây", lying.reason)
 
     def test_decision_engine_maps_every_risk_level(self):
         risks = [

@@ -10,7 +10,10 @@ class InvestigationAssistant:
 
     def answer(self, question, context):
         if not context.get("available"):
-            return "No security state is available yet. Please open the dashboard first."
+            return (
+                "Chưa có dữ liệu giám sát an ninh. "
+                "Vui lòng mở bảng điều khiển trước."
+            )
 
         prompt = self.prompt_builder.build(
             question,

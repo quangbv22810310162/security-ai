@@ -1,4 +1,5 @@
 from objects.object_type import ObjectType
+from settings.app_settings import AppSettings
 
 
 class ObjectMapper:
@@ -19,13 +20,26 @@ class ObjectMapper:
         26: ObjectType.BAG,
         28: ObjectType.SUITCASE,
 
+        43: ObjectType.KNIFE,
+
         67: ObjectType.PHONE,
         63: ObjectType.LAPTOP,
     }
 
     @classmethod
     def map_coco(cls, class_id: int) -> ObjectType:
+        class_id = int(class_id)
+
+        if class_id in AppSettings.GUN_CLASS_IDS:
+            return ObjectType.GUN
+
+        if class_id in AppSettings.WEAPON_CLASS_IDS:
+            return ObjectType.WEAPON
+
+        if class_id in AppSettings.KNIFE_CLASS_IDS:
+            return ObjectType.KNIFE
+
         return cls.COCO_MAP.get(
-            int(class_id),
+            class_id,
             ObjectType.UNKNOWN
         )

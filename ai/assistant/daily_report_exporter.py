@@ -3,6 +3,8 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 import time
 
+from reports.pdf_support import register_vietnamese_fonts, wrap_pdf_text
+
 
 class DailyReportExporter:
 
@@ -15,23 +17,28 @@ class DailyReportExporter:
 
         c = canvas.Canvas(str(output_path), pagesize=A4)
         width, height = A4
+        regular_font, bold_font = register_vietnamese_fonts()
 
         y = height - 50
 
-        c.setFont("Helvetica-Bold", 18)
-        c.drawString(50, y, "Security AI - Daily Report")
+        c.setFont(bold_font, 18)
+        c.drawString(50, y, "SECURITY AI - BÁO CÁO AN NINH HẰNG NGÀY")
         y -= 35
 
-        c.setFont("Helvetica", 11)
-
         for line in report_text.split("\n"):
-            if y < 60:
-                c.showPage()
-                y = height - 50
-                c.setFont("Helvetica", 11)
+            for wrapped_line in wrap_pdf_text(
+                line,
+                regular_font,
+                11,
+                width - 100
+            ):
+                if y < 60:
+                    c.showPage()
+                    y = height - 50
 
-            c.drawString(50, y, line[:110])
-            y -= 18
+                c.setFont(regular_font, 11)
+                c.drawString(50, y, wrapped_line)
+                y -= 18
 
         c.save()
 

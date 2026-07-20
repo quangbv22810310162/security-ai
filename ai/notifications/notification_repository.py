@@ -1,6 +1,7 @@
+import hashlib
 import time
 
-from sqlalchemy import func, insert, or_, select, update
+from sqlalchemy import delete, func, insert, or_, select, update
 
 from storage.database import Database
 
@@ -90,6 +91,28 @@ class NotificationRepository:
 
         return dict(row) if row is not None else None
 
+    def deactivate_unsupported_channels(self, supported_channels):
+        table = self.database.notification_subscriptions
+        supported_channels = tuple(sorted(set(supported_channels)))
+
+        if not supported_channels:
+            return 0
+
+        statement = (
+            update(table)
+            .where(
+                table.c.is_active.is_(True),
+                ~table.c.channel.in_(supported_channels)
+            )
+            .values(
+                is_active=False,
+                updated_at=time.time()
+            )
+        )
+
+        with self.database.engine.begin() as connection:
+            return connection.execute(statement).rowcount
+
     def subscriptions_for_alert(self, camera_id, risk_level):
         table = self.database.notification_subscriptions
         statement = select(table).where(
@@ -101,11 +124,230 @@ class NotificationRepository:
             rows = connection.execute(statement).mappings().all()
 
         alert_rank = self.risk_order.get(risk_level, 0)
-        return [
+        subscriptions = [
             dict(row)
             for row in rows
             if alert_rank >= self.risk_order.get(row["minimum_risk"], 99)
         ]
+        subscriptions.extend(
+            self.push_subscriptions_for_alert(camera_id, risk_level)
+        )
+        return subscriptions
+
+    def list_push_for_user(self, user_id, camera_id):
+        table = self.database.push_subscriptions
+        statement = (
+            select(table)
+            .where(
+                table.c.user_id == user_id,
+                table.c.camera_id == camera_id
+            )
+            .order_by(table.c.updated_at.desc())
+        )
+
+        with self.database.engine.connect() as connection:
+            rows = connection.execute(statement).mappings().all()
+
+        return [self._public_push_subscription(row) for row in rows]
+
+    def get_push_subscription(self, user_id, camera_id, device_id):
+        table = self.database.push_subscriptions
+        statement = select(table).where(
+            table.c.user_id == user_id,
+            table.c.camera_id == camera_id,
+            table.c.device_id == device_id
+        )
+
+        with self.database.engine.connect() as connection:
+            row = connection.execute(statement).mappings().first()
+
+        return dict(row) if row is not None else None
+
+    def upsert_push(
+        self,
+        user_id,
+        camera_id,
+        device_id,
+        registration_target,
+        device_name,
+        platform,
+        minimum_risk,
+        is_active=True
+    ):
+        table = self.database.push_subscriptions
+        now = time.time()
+        token_hash = self._token_hash(registration_target)
+        lookup = select(table.c.id, table.c.device_id).where(
+            table.c.user_id == user_id,
+            table.c.camera_id == camera_id,
+            or_(
+                table.c.device_id == device_id,
+                table.c.token_hash == token_hash
+            )
+        ).order_by(table.c.id)
+
+        with self.database.engine.begin() as connection:
+            matches = connection.execute(lookup).mappings().all()
+            matching_device = next(
+                (
+                    row
+                    for row in matches
+                    if row["device_id"] == device_id
+                ),
+                None
+            )
+            selected_match = matching_device or (matches[0] if matches else None)
+            subscription_id = (
+                selected_match["id"]
+                if selected_match is not None
+                else None
+            )
+
+            duplicate_ids = [
+                row["id"]
+                for row in matches
+                if row["id"] != subscription_id
+            ]
+
+            if duplicate_ids:
+                connection.execute(
+                    delete(table).where(table.c.id.in_(duplicate_ids))
+                )
+
+            if subscription_id is None:
+                result = connection.execute(
+                    insert(table).values(
+                        user_id=user_id,
+                        camera_id=camera_id,
+                        device_id=device_id,
+                        registration_target=registration_target,
+                        token_hash=token_hash,
+                        device_name=device_name,
+                        platform=platform,
+                        minimum_risk=minimum_risk,
+                        is_active=bool(is_active),
+                        last_error=None,
+                        created_at=now,
+                        updated_at=now,
+                        last_seen_at=now,
+                        invalidated_at=None
+                    )
+                )
+                subscription_id = result.inserted_primary_key[0]
+            else:
+                connection.execute(
+                    update(table)
+                    .where(table.c.id == subscription_id)
+                    .values(
+                        device_id=device_id,
+                        registration_target=registration_target,
+                        token_hash=token_hash,
+                        device_name=device_name,
+                        platform=platform,
+                        minimum_risk=minimum_risk,
+                        is_active=bool(is_active),
+                        last_error=None,
+                        updated_at=now,
+                        last_seen_at=now,
+                        invalidated_at=None
+                    )
+                )
+
+        saved = self.get_push_subscription(
+            user_id,
+            camera_id,
+            device_id
+        )
+        return self._public_push_subscription(saved)
+
+    def delete_push(self, user_id, camera_id, device_id):
+        table = self.database.push_subscriptions
+        statement = delete(table).where(
+            table.c.user_id == user_id,
+            table.c.camera_id == camera_id,
+            table.c.device_id == device_id
+        )
+
+        with self.database.engine.begin() as connection:
+            return connection.execute(statement).rowcount > 0
+
+    def deactivate_push_target(self, registration_target, error):
+        table = self.database.push_subscriptions
+        now = time.time()
+        statement = (
+            update(table)
+            .where(
+                table.c.token_hash == self._token_hash(registration_target),
+                table.c.is_active.is_(True)
+            )
+            .values(
+                is_active=False,
+                last_error=str(error or "")[:1000] or None,
+                updated_at=now,
+                invalidated_at=now
+            )
+        )
+
+        with self.database.engine.begin() as connection:
+            return connection.execute(statement).rowcount
+
+    def deactivate_stale_push(self, stale_before):
+        table = self.database.push_subscriptions
+        now = time.time()
+        statement = (
+            update(table)
+            .where(
+                table.c.is_active.is_(True),
+                table.c.last_seen_at < stale_before
+            )
+            .values(
+                is_active=False,
+                last_error="Registration expired because the device was inactive.",
+                updated_at=now,
+                invalidated_at=now
+            )
+        )
+
+        with self.database.engine.begin() as connection:
+            return connection.execute(statement).rowcount
+
+    def push_subscriptions_for_alert(self, camera_id, risk_level):
+        table = self.database.push_subscriptions
+        statement = select(table).where(
+            table.c.camera_id == camera_id,
+            table.c.is_active.is_(True)
+        )
+
+        with self.database.engine.connect() as connection:
+            rows = connection.execute(statement).mappings().all()
+
+        alert_rank = self.risk_order.get(risk_level, 0)
+        return [
+            {
+                **dict(row),
+                "channel": "push",
+                "destination": row["registration_target"]
+            }
+            for row in rows
+            if alert_rank >= self.risk_order.get(row["minimum_risk"], 99)
+        ]
+
+    @staticmethod
+    def _token_hash(registration_target):
+        return hashlib.sha256(
+            str(registration_target).encode("utf-8")
+        ).hexdigest()
+
+    @staticmethod
+    def _public_push_subscription(subscription):
+        if subscription is None:
+            return None
+
+        result = dict(subscription)
+        result.pop("registration_target", None)
+        token_hash = result.pop("token_hash", "")
+        result["token_suffix"] = token_hash[-8:] if token_hash else ""
+        return result
 
     def create_delivery(
         self,

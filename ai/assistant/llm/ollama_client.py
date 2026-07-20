@@ -32,12 +32,12 @@ class OllamaClient(BaseLLM):
 
             print("[LLM] Ollama response received.")
 
-            return data.get("response", "No response from Ollama.")
+            return data.get("response", "Ollama không trả về nội dung.")
 
         except Exception as error:
             print(f"[LLM] Ollama failed: {error}")
             raise RuntimeError(
-                "Ollama is unavailable."
+                "Ollama chưa sẵn sàng."
             ) from error
 
     def _options(self, mode: LLMMode):

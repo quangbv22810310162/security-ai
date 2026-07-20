@@ -18,7 +18,7 @@ def create_camera_assets_router(
         if camera_registry.get(camera_id) is None:
             raise HTTPException(
                 status_code=404,
-                detail="Camera not found."
+                detail="Không tìm thấy camera."
             )
 
     def snapshot_directories(camera_id):
@@ -53,7 +53,7 @@ def create_camera_assets_router(
         if not file_path.exists():
             raise HTTPException(
                 status_code=404,
-                detail="Snapshot file not found."
+                detail="Không tìm thấy ảnh hiện trường."
             )
 
         return FileResponse(
@@ -121,7 +121,7 @@ def create_camera_assets_router(
         ):
             raise HTTPException(
                 status_code=400,
-                detail="Invalid snapshot filename."
+                detail="Tên tệp ảnh hiện trường không hợp lệ."
             )
 
         file_path = None
@@ -139,7 +139,7 @@ def create_camera_assets_router(
         if file_path is None:
             raise HTTPException(
                 status_code=404,
-                detail="Snapshot file not found."
+                detail="Không tìm thấy ảnh hiện trường."
             )
 
         media_type = (
@@ -182,7 +182,7 @@ def create_camera_assets_router(
         except ValueError:
             raise HTTPException(
                 status_code=400,
-                detail="Invalid recording date."
+                detail="Ngày của bản ghi không hợp lệ."
             )
 
         files = []
@@ -226,7 +226,7 @@ def create_camera_assets_router(
         except ValueError:
             raise HTTPException(
                 status_code=400,
-                detail="Invalid recording date."
+                detail="Ngày của bản ghi không hợp lệ."
             )
 
         safe_filename = Path(filename).name
@@ -237,7 +237,7 @@ def create_camera_assets_router(
         ):
             raise HTTPException(
                 status_code=400,
-                detail="Invalid recording filename."
+                detail="Tên tệp bản ghi không hợp lệ."
             )
 
         file_path = None
@@ -253,7 +253,7 @@ def create_camera_assets_router(
         if file_path is None:
             raise HTTPException(
                 status_code=404,
-                detail="Recording file not found."
+                detail="Không tìm thấy tệp bản ghi."
             )
 
         return FileResponse(

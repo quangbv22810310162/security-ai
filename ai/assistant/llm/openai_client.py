@@ -16,7 +16,7 @@ class OpenAIClient(BaseLLM):
         api_key = os.getenv("OPENAI_API_KEY")
 
         if not api_key:
-            raise ValueError("OPENAI_API_KEY is missing in .env")
+            raise ValueError("Thiếu OPENAI_API_KEY trong tệp .env")
 
         self.client = OpenAI(api_key=api_key)
 

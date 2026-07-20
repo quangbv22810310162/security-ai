@@ -3,12 +3,14 @@ from assistant.llm.llm_mode import LLMMode
 from assistant.llm.ollama_client import OllamaClient
 from assistant.llm.openai_client import OpenAIClient
 from assistant.llm.gemini_client import GeminiClient
+from assistant.llm.groq_client import GroqClient
 
 
 class AutoLLMClient:
 
     def generate(self, prompt: str, mode: LLMMode = LLMMode.SHORT) -> str:
         providers = [
+            ("Groq", GroqClient),
             ("OpenAI", OpenAIClient),
             ("Gemini", GeminiClient),
             ("Ollama", OllamaClient)
@@ -21,7 +23,7 @@ class AutoLLMClient:
             except Exception as error:
                 print(f"[LLM] {name} failed: {error}")
 
-        raise RuntimeError("No AI assistant provider is available.")
+        raise RuntimeError("Không có nhà cung cấp trợ lý AI nào sẵn sàng.")
 
 
 class LLMFactory:
@@ -32,6 +34,9 @@ class LLMFactory:
 
         if provider == "openai":
             return OpenAIClient()
+
+        if provider == "groq":
+            return GroqClient()
 
         if provider == "gemini":
             return GeminiClient()

@@ -174,6 +174,9 @@ class VideoStream:
         result["recording_enabled"] = AppSettings.RECORDING_ENABLED
         result["snapshot_enabled"] = AppSettings.SNAPSHOT_ENABLED
         result["thresholds"] = {
+            "motion_reference_width": (
+                AppSettings.MOTION_REFERENCE_WIDTH
+            ),
             "confidence": getattr(
                 self.camera_config,
                 "confidence",
@@ -198,6 +201,43 @@ class VideoStream:
                 self.camera_config,
                 "loitering_seconds",
                 AppSettings.LOITERING_SECONDS
+            ),
+            "crowd_count_threshold": getattr(
+                self.camera_config,
+                "crowd_count_threshold",
+                AppSettings.CROWD_COUNT_THRESHOLD
+            ),
+            "crowd_confirmation_seconds": getattr(
+                self.camera_config,
+                "crowd_confirmation_seconds",
+                AppSettings.CROWD_CONFIRMATION_SECONDS
+            ),
+            "wrong_way_direction": [
+                getattr(
+                    self.camera_config,
+                    "wrong_way_direction_x",
+                    AppSettings.WRONG_WAY_DIRECTION_X
+                ),
+                getattr(
+                    self.camera_config,
+                    "wrong_way_direction_y",
+                    AppSettings.WRONG_WAY_DIRECTION_Y
+                )
+            ],
+            "unattended_object_seconds": getattr(
+                self.camera_config,
+                "unattended_object_seconds",
+                AppSettings.UNATTENDED_OBJECT_SECONDS
+            ),
+            "fight_confirmation_seconds": getattr(
+                self.camera_config,
+                "fight_confirmation_seconds",
+                AppSettings.FIGHT_CONFIRMATION_SECONDS
+            ),
+            "climbing_confirmation_seconds": getattr(
+                self.camera_config,
+                "climbing_confirmation_seconds",
+                AppSettings.CLIMBING_CONFIRMATION_SECONDS
             ),
             "fall_aspect_ratio_threshold": getattr(
                 self.camera_config,
@@ -228,6 +268,11 @@ class VideoStream:
                 self.camera_config,
                 "lying_motion_grace_seconds",
                 AppSettings.LYING_MOTION_GRACE_SECONDS
+            ),
+            "action_missing_grace_seconds": getattr(
+                self.camera_config,
+                "action_missing_grace_seconds",
+                AppSettings.ACTION_MISSING_GRACE_SECONDS
             )
         }
         result["pose"] = {

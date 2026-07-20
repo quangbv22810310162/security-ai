@@ -10,34 +10,59 @@ class EventService:
 
         for state in behavior_states:
             event_type = EventType.UNKNOWN_OBJECT
-            message = "Unknown object detected"
+            message = "Phát hiện đối tượng chưa xác định"
 
             if state.object_type == ObjectType.PERSON:
                 action = getattr(state, "action", "normal")
 
                 if action == "lying_still":
                     event_type = EventType.PERSON_LYING_STILL
-                    message = "Person is lying still"
+                    message = "Phát hiện người nằm bất động"
 
                 elif action == "fall_detected":
                     event_type = EventType.PERSON_FALL_DETECTED
-                    message = "Person fall detected"
+                    message = "Phát hiện người té ngã"
+
+                elif (
+                    getattr(state, "suspected_fight", False)
+                    and getattr(state, "fight_anchor", False)
+                ):
+                    event_type = EventType.POSSIBLE_FIGHT
+                    message = "Phát hiện dấu hiệu nghi đánh nhau"
+
+                elif getattr(state, "suspected_climbing", False):
+                    event_type = EventType.POSSIBLE_CLIMBING
+                    message = "Phát hiện dấu hiệu nghi leo trèo"
 
                 elif state.in_restricted_zone:
                     event_type = EventType.PERSON_IN_RESTRICTED_ZONE
-                    message = "Person entered restricted zone"
+                    message = "Phát hiện người đi vào vùng cấm"
+
+                elif getattr(state, "wrong_way", False):
+                    event_type = EventType.PERSON_WRONG_WAY
+                    message = "Phát hiện người di chuyển ngược chiều"
+
+                elif (
+                    getattr(state, "crowd_detected", False)
+                    and getattr(state, "crowd_anchor", False)
+                ):
+                    event_type = EventType.CROWD_DETECTED
+                    message = (
+                        "Phát hiện tụ tập đông người: "
+                        f"{getattr(state, 'crowd_size', 0)} người"
+                    )
 
                 elif state.status == "running":
                     event_type = EventType.PERSON_RUNNING
-                    message = "Person is running"
+                    message = "Phát hiện người đang chạy"
 
                 elif state.status == "standing_still":
                     event_type = EventType.PERSON_STANDING_LONG
-                    message = "Person is standing for a long time"
+                    message = "Phát hiện người đứng lâu"
 
                 else:
                     event_type = EventType.PERSON_DETECTED
-                    message = "Person detected"
+                    message = "Phát hiện người"
 
             elif state.object_type in [
                 ObjectType.CAT,
@@ -45,15 +70,22 @@ class EventService:
                 ObjectType.ANIMAL
             ]:
                 event_type = EventType.ANIMAL_DETECTED
-                message = "Animal detected"
+                message = "Phát hiện động vật"
 
             elif state.object_type in [
                 ObjectType.BACKPACK,
                 ObjectType.BAG,
                 ObjectType.SUITCASE
             ]:
-                event_type = EventType.BAG_DETECTED
-                message = "Bag detected"
+                if getattr(state, "unattended_object", False):
+                    event_type = EventType.UNATTENDED_OBJECT
+                    message = (
+                        "Phát hiện hành lý không có người trông coi trong "
+                        f"{getattr(state, 'unattended_duration', 0.0):.1f} giây"
+                    )
+                else:
+                    event_type = EventType.BAG_DETECTED
+                    message = "Phát hiện hành lý"
 
             elif state.object_type in [
                 ObjectType.KNIFE,
@@ -61,11 +93,11 @@ class EventService:
                 ObjectType.WEAPON
             ]:
                 event_type = EventType.WEAPON_DETECTED
-                message = "Weapon detected"
+                message = "Phát hiện vũ khí"
 
             else:
                 event_type = EventType.OBJECT_DETECTED
-                message = "Object detected"
+                message = "Phát hiện đối tượng"
 
             events.append(
                 SecurityEvent(

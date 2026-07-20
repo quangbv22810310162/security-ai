@@ -3,6 +3,15 @@ from pathlib import Path
 
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
+from localization.vietnamese import (
+    action_label,
+    event_label,
+    object_label,
+    risk_label,
+    status_label,
+    translate_legacy_text
+)
+from reports.pdf_support import register_vietnamese_fonts, wrap_pdf_text
 
 
 class ReportExporter:
@@ -20,30 +29,46 @@ class ReportExporter:
 
         c = canvas.Canvas(str(output_path), pagesize=A4)
         width, height = A4
+        regular_font, bold_font = register_vietnamese_fonts()
 
         y = height - 50
 
-        def line(text, size=11, gap=18):
+        def line(text, size=11, gap=18, bold=False):
             nonlocal y
 
-            if y < 70:
-                c.showPage()
-                y = height - 50
+            font_name = bold_font if bold else regular_font
 
-            c.setFont("Helvetica", size)
-            c.drawString(50, y, str(text)[:115])
-            y -= gap
+            for wrapped_line in wrap_pdf_text(
+                text,
+                font_name,
+                size,
+                width - 100
+            ):
+                if y < 70:
+                    c.showPage()
+                    y = height - 50
 
-        line("Security AI - Incident Report", 18, 30)
-        line(f"Report ID: {report_id}")
-        line(f"Overall Risk: {data.get('overall_risk')}")
-        line(f"Summary: {data.get('summary')}")
-        line(f"Recommendation: {data.get('recommendation')}", 11, 28)
+                c.setFont(font_name, size)
+                c.drawString(50, y, wrapped_line)
+                y -= gap
+
+        line("SECURITY AI - BÁO CÁO SỰ CỐ AN NINH", 18, 30, True)
+        line(f"Mã báo cáo: {report_id}")
+        line(f"Mức rủi ro tổng thể: {risk_label(data.get('overall_risk'))}")
+        line(
+            f"Tóm tắt: {translate_legacy_text(data.get('summary'))}"
+        )
+        line(
+            "Khuyến nghị: "
+            f"{translate_legacy_text(data.get('recommendation'))}",
+            11,
+            20
+        )
 
         snapshot_path = data.get("snapshot_path")
 
         if snapshot_path and Path(snapshot_path).exists():
-            line("Camera Snapshot", 14, 22)
+            line("ẢNH HIỆN TRƯỜNG", 14, 22, True)
 
             if y < 280:
                 c.showPage()
@@ -64,39 +89,39 @@ class ReportExporter:
 
             y -= img_height + 30
 
-        line("Objects", 14, 24)
+        line("ĐỐI TƯỢNG", 14, 24, True)
         for obj in data.get("objects", []):
             line(
                 f"ID {obj.get('tracker_id')} | "
-                f"{obj.get('object_type')} | "
-                f"{obj.get('status')} | "
-                f"risk: {obj.get('risk_level')} | "
-                f"duration: {obj.get('duration')}s"
+                f"{object_label(obj.get('object_type'))} | "
+                f"{status_label(obj.get('status'))} | "
+                f"rủi ro: {risk_label(obj.get('risk_level'))} | "
+                f"thời lượng: {obj.get('duration')} giây"
             )
 
-        line("Events", 14, 24)
+        line("SỰ KIỆN", 14, 24, True)
         for event in data.get("events", []):
             line(
                 f"ID {event.get('tracker_id')} | "
-                f"{event.get('event_type')} | "
-                f"{event.get('message')}"
+                f"{event_label(event.get('event_type'))} | "
+                f"{translate_legacy_text(event.get('message'))}"
             )
 
-        line("Risks", 14, 24)
+        line("RỦI RO", 14, 24, True)
         for risk in data.get("risks", []):
             line(
                 f"ID {risk.get('tracker_id')} | "
-                f"{risk.get('risk_level')} | "
-                f"{risk.get('reason')} | "
-                f"score: {risk.get('score')}"
+                f"{risk_label(risk.get('risk_level'))} | "
+                f"{translate_legacy_text(risk.get('reason'))} | "
+                f"điểm: {risk.get('score')}"
             )
 
-        line("Decisions", 14, 24)
+        line("QUYẾT ĐỊNH", 14, 24, True)
         for decision in data.get("decisions", []):
             line(
                 f"ID {decision.get('tracker_id')} | "
-                f"{decision.get('action')} | "
-                f"{decision.get('reason')}"
+                f"{action_label(decision.get('action'))} | "
+                f"{translate_legacy_text(decision.get('reason'))}"
             )
 
         c.save()

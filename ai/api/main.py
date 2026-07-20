@@ -1,5 +1,6 @@
 import asyncio
 import ipaddress
+import json
 import secrets
 import sys
 import time
@@ -221,6 +222,10 @@ class ZonePointRequest(BaseModel):
 
 class CameraZoneRequest(BaseModel):
     name: str = Field(default="Vùng cấm", min_length=1, max_length=64)
+    type: str = Field(
+        default="restricted",
+        pattern="^(restricted|safe_lying|climb)$"
+    )
     points: list[ZonePointRequest] = Field(min_length=3, max_length=20)
 
 
@@ -240,6 +245,32 @@ class NotificationTestRequest(BaseModel):
     camera_id: str = Field(min_length=1, max_length=64)
     channel: str = Field(min_length=1, max_length=32)
     destination: str = Field(min_length=1, max_length=128)
+
+
+class PushSubscriptionRequest(BaseModel):
+    camera_id: str = Field(min_length=1, max_length=64)
+    device_id: str = Field(
+        min_length=16,
+        max_length=64,
+        pattern=r"^[A-Za-z0-9_-]+$"
+    )
+    registration_target: str = Field(min_length=20, max_length=4096)
+    device_name: str = Field(
+        default="Web browser",
+        min_length=1,
+        max_length=128
+    )
+    platform: str = Field(default="web", max_length=32)
+    minimum_risk: str = Field(default="high", max_length=32)
+
+
+class PushDeviceRequest(BaseModel):
+    camera_id: str = Field(min_length=1, max_length=64)
+    device_id: str = Field(
+        min_length=16,
+        max_length=64,
+        pattern=r"^[A-Za-z0-9_-]+$"
+    )
 
 
 PUBLIC_PATHS = {
@@ -386,7 +417,7 @@ async def firebase_auth_proxy(auth_path, request: Request):
     except httpx.HTTPError:
         raise HTTPException(
             status_code=502,
-            detail="Firebase auth helper is unavailable."
+            detail="Dịch vụ hỗ trợ xác thực Firebase chưa sẵn sàng."
         )
 
     response = Response(
@@ -463,7 +494,7 @@ def metrics(request: Request):
         if not secrets.compare_digest(candidate, expected_token):
             return JSONResponse(
                 status_code=401,
-                content={"detail": "Invalid metrics token."},
+                content={"detail": "Mã truy cập số liệu không hợp lệ."},
                 headers={"WWW-Authenticate": "Bearer"}
             )
     elif AppSettings.ENVIRONMENT == "production":
@@ -539,7 +570,7 @@ def require_role(request, *roles):
     if identity["role"] not in roles:
         raise HTTPException(
             status_code=403,
-            detail="Insufficient permissions."
+            detail="Bạn không có đủ quyền thực hiện thao tác này."
         )
 
     return identity
@@ -576,7 +607,7 @@ def authorize_report(request, report_id):
     camera_id = report_repository.get_camera_id(report_id)
 
     if camera_id is None:
-        raise HTTPException(status_code=404, detail="Report not found.")
+        raise HTTPException(status_code=404, detail="Không tìm thấy báo cáo.")
 
     scoped_camera_id(request, camera_id)
 
@@ -597,7 +628,7 @@ def run_ai_generation(generator):
         print(f"[ASSISTANT] Generation failed: {error}")
         raise HTTPException(
             status_code=503,
-            detail="AI assistant is temporarily unavailable."
+            detail="Trợ lý AI tạm thời chưa sẵn sàng."
         )
 
     if not str(result or "").strip():
@@ -681,6 +712,7 @@ def validated_zones(zone_request):
         zones.append(
             {
                 "name": zone.name.strip(),
+                "type": zone.type,
                 "points": points
             }
         )
@@ -737,7 +769,7 @@ def login(
     if identity is None:
         raise HTTPException(
             status_code=401,
-            detail="Invalid credentials or too many attempts."
+            detail="Thông tin đăng nhập sai hoặc đã thử quá nhiều lần."
         )
 
     set_auth_cookie(response, identity)
@@ -1020,7 +1052,7 @@ def require_camera(camera_id):
     if stream is None:
         raise HTTPException(
             status_code=404,
-            detail="Camera not found."
+            detail="Không tìm thấy camera."
         )
 
     return stream
@@ -1138,6 +1170,7 @@ def replace_camera_zones(
         camera_id=camera_id,
         details={
             "zone_count": len(saved),
+            "zone_types": [zone["type"] for zone in saved],
             "point_counts": [len(zone["points"]) for zone in saved]
         }
     )
@@ -1161,11 +1194,25 @@ def notification_subscriptions(
         identity["user_id"],
         camera_id
     )
+    subscriptions = [
+        subscription
+        for subscription in subscriptions
+        if subscription["channel"] in notification_service.subscription_channels
+    ]
     deliveries = notification_service.repository.latest_deliveries(
         identity["user_id"],
         camera_id,
         10
     )
+    deliveries = [
+        {
+            key: value
+            for key, value in delivery.items()
+            if key not in {"destination", "message"}
+        }
+        for delivery in deliveries
+        if delivery["channel"] in notification_service.valid_channels
+    ]
     return {
         "camera_id": camera_id,
         "channels": notification_service.channel_status(),
@@ -1248,10 +1295,212 @@ def test_notification(
     return {"sent": True, "channel": channel}
 
 
+@app.get("/push/config")
+def push_configuration(request: Request):
+    require_role(request, "admin", "operator", "viewer")
+    provider = notification_service.providers["push"]
+    firebase_configuration = firebase_auth_service.configuration()
+    available = bool(
+        notification_service.enabled
+        and provider.configured
+        and firebase_auth_service.available
+    )
+    return {
+        "enabled": notification_service.enabled,
+        "available": available,
+        "configured": provider.configured,
+        "vapid_public_key": (
+            AppSettings.FIREBASE_VAPID_PUBLIC_KEY
+            if provider.configured
+            else ""
+        ),
+        "firebase": {
+            "client": firebase_configuration.get("client", {}),
+            "sdk_version": firebase_configuration.get(
+                "sdk_version",
+                AppSettings.FIREBASE_WEB_SDK_VERSION
+            )
+        },
+        "error": (
+            None
+            if available
+            else "Firebase Push chưa được cấu hình đầy đủ trên máy chủ."
+        )
+    }
+
+
+@app.get("/push/subscriptions")
+def push_subscriptions(
+    request: Request,
+    camera_id: str
+):
+    identity = require_role(request, "admin", "operator", "viewer")
+    camera_id = scoped_camera_id(request, camera_id)
+    require_camera(camera_id)
+    return {
+        "camera_id": camera_id,
+        "subscriptions": notification_service.repository.list_push_for_user(
+            identity["user_id"],
+            camera_id
+        )
+    }
+
+
+@app.post("/push/subscriptions")
+def save_push_subscription(
+    push_request: PushSubscriptionRequest,
+    request: Request
+):
+    identity = require_role(request, "admin", "operator", "viewer")
+    camera_id = scoped_camera_id(request, push_request.camera_id)
+    require_camera(camera_id)
+
+    if not firebase_auth_service.available:
+        raise HTTPException(
+            status_code=503,
+            detail="Firebase Admin SDK chưa sẵn sàng."
+        )
+
+    try:
+        subscription = notification_service.save_push_subscription(
+            identity["user_id"],
+            camera_id,
+            push_request.device_id,
+            push_request.registration_target,
+            push_request.device_name,
+            push_request.platform,
+            push_request.minimum_risk
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    record_audit(
+        identity,
+        "notification.push_enabled",
+        "push_subscription",
+        subscription["id"],
+        camera_id=camera_id,
+        details={
+            "device_id": subscription["device_id"],
+            "device_name": subscription["device_name"],
+            "platform": subscription["platform"],
+            "minimum_risk": subscription["minimum_risk"]
+        }
+    )
+    return {"updated": True, "subscription": subscription}
+
+
+@app.delete("/push/subscriptions")
+def delete_push_subscription(
+    push_request: PushDeviceRequest,
+    request: Request
+):
+    identity = require_role(request, "admin", "operator", "viewer")
+    camera_id = scoped_camera_id(request, push_request.camera_id)
+    require_camera(camera_id)
+    deleted = notification_service.repository.delete_push(
+        identity["user_id"],
+        camera_id,
+        push_request.device_id
+    )
+
+    if deleted:
+        record_audit(
+            identity,
+            "notification.push_disabled",
+            "push_subscription",
+            push_request.device_id,
+            camera_id=camera_id,
+            details={"device_id": push_request.device_id}
+        )
+
+    return {"deleted": deleted}
+
+
+@app.post("/push/test")
+def test_push_notification(
+    push_request: PushDeviceRequest,
+    request: Request
+):
+    identity = require_role(request, "admin", "operator", "viewer")
+    camera_id = scoped_camera_id(request, push_request.camera_id)
+    stream = require_camera(camera_id)
+
+    try:
+        notification_service.send_push_test(
+            identity["user_id"],
+            camera_id,
+            push_request.device_id,
+            stream.camera_name
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    except NotificationProviderError as error:
+        if error.invalid_destination:
+            subscription = (
+                notification_service.repository.get_push_subscription(
+                    identity["user_id"],
+                    camera_id,
+                    push_request.device_id
+                )
+            )
+
+            if subscription is not None:
+                notification_service.repository.deactivate_push_target(
+                    subscription["registration_target"],
+                    error
+                )
+
+        raise HTTPException(status_code=502, detail=str(error))
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="Không thể kết nối Firebase Push."
+        )
+
+    return {"sent": True, "channel": "push"}
+
+
 @app.get("/service-worker.js")
 def service_worker():
-    return FileResponse(
-        STATIC_DIR / "service-worker.js",
+    source = (STATIC_DIR / "service-worker.js").read_text(
+        encoding="utf-8"
+    )
+    firebase_configuration = firebase_auth_service.configuration()
+    firebase_client = firebase_configuration.get("client", {})
+    sdk_version = firebase_configuration.get(
+        "sdk_version",
+        AppSettings.FIREBASE_WEB_SDK_VERSION
+    )
+
+    if (
+        firebase_configuration.get("enabled")
+        and firebase_client
+        and str(sdk_version).replace(".", "").isdigit()
+    ):
+        firebase_json = json.dumps(
+            firebase_client,
+            ensure_ascii=True,
+            separators=(",", ":")
+        )
+        source += f"""
+
+importScripts(
+  "https://www.gstatic.com/firebasejs/{sdk_version}/firebase-app-compat.js"
+);
+importScripts(
+  "https://www.gstatic.com/firebasejs/{sdk_version}/firebase-messaging-compat.js"
+);
+firebase.initializeApp({firebase_json});
+const firebaseMessaging = firebase.messaging();
+firebaseMessaging.onBackgroundMessage(payload => {{
+  const data = payload.data || payload.notification || {{}};
+  return showSecurityNotification(data);
+}});
+"""
+
+    return Response(
+        content=source,
         media_type="application/javascript",
         headers={"Cache-Control": "no-cache"}
     )
@@ -1306,7 +1555,7 @@ def review_alert(
     if alert is None:
         raise HTTPException(
             status_code=404,
-            detail="Alert not found."
+            detail="Không tìm thấy cảnh báo."
         )
 
     scoped_camera_id(request, alert["camera_id"])
@@ -1443,7 +1692,7 @@ def export_report_pdf(report_id: int, request: Request):
 
     if row is None:
         return {
-            "error": "Report not found"
+            "error": "Không tìm thấy báo cáo"
         }
 
     pdf_path = report_exporter.export_pdf(row)
@@ -1462,7 +1711,7 @@ def get_report(report_id: int, request: Request):
 
     if row is None:
         return {
-            "error": "Report not found"
+            "error": "Không tìm thấy báo cáo"
         }
 
     return {
@@ -1578,7 +1827,7 @@ def investigate_report(report_id: int, request: Request):
 
     if row is None:
         return {
-            "error": "Report not found"
+            "error": "Không tìm thấy báo cáo"
         }
 
     report = {
@@ -1617,7 +1866,7 @@ def explain_risk(
 
     if prompt is None:
         return {
-            "error": "No security state available."
+            "error": "Chưa có dữ liệu giám sát an ninh."
         }
 
     answer = run_ai_generation(
@@ -1644,7 +1893,7 @@ def timeline_narrative(
 
     if prompt is None:
         return {
-            "error": "No security state available."
+            "error": "Chưa có dữ liệu giám sát an ninh."
         }
 
     answer = run_ai_generation(
@@ -1672,7 +1921,7 @@ def search_incidents(
     if risk not in {"HIGH", "MEDIUM", "LOW"}:
         raise HTTPException(
             status_code=400,
-            detail="Invalid risk level."
+            detail="Mức rủi ro không hợp lệ."
         )
 
     rows = report_repository.search_by_risk(

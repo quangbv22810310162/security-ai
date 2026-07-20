@@ -11,13 +11,30 @@
       "id": "TC03-enter-zone",
       "video": "../datasets/evaluation/videos/TC03_enter_zone.mp4",
       "camera_id": "evaluation-camera",
-      "zone": [
-        {"x": 0.25, "y": 0.25},
-        {"x": 0.75, "y": 0.25},
-        {"x": 0.75, "y": 0.75},
-        {"x": 0.25, "y": 0.75}
+      "zones": [
+        {
+          "name": "Restricted entrance",
+          "type": "restricted",
+          "points": [
+            {"x": 0.25, "y": 0.25},
+            {"x": 0.75, "y": 0.25},
+            {"x": 0.75, "y": 0.75},
+            {"x": 0.25, "y": 0.75}
+          ]
+        },
+        {
+          "name": "Safe lying area",
+          "type": "safe_lying",
+          "points": [
+            {"x": 0.55, "y": 0.55},
+            {"x": 0.95, "y": 0.55},
+            {"x": 0.95, "y": 0.95},
+            {"x": 0.55, "y": 0.95}
+          ]
+        }
       ],
       "thresholds": {
+        "motion_reference_width": 640,
         "confidence": 0.55,
         "running_speed_threshold": 100,
         "standing_speed_threshold": 8,
@@ -27,7 +44,8 @@
         "fall_aspect_ratio_threshold": 1.1,
         "fall_vertical_speed_threshold": 0.22,
         "fall_confirmation_seconds": 0.4,
-        "lying_duration_seconds": 30
+        "lying_duration_seconds": 30,
+        "action_missing_grace_seconds": 1.0
       },
       "expected": [
         {

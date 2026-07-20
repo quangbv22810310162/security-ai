@@ -1,4 +1,5 @@
 from llm.llm_response import LLMResponse
+from localization.vietnamese import translate_legacy_text
 
 
 class SecurityOfficer:
@@ -37,6 +38,26 @@ class SecurityOfficer:
             x for x in behavior_states
             if x.object_type.value == "person" and x.is_loitering
         ]
+        wrong_way = [
+            x for x in persons
+            if getattr(x, "wrong_way", False)
+        ]
+        crowds = [
+            x for x in persons
+            if getattr(x, "crowd_anchor", False)
+        ]
+        fights = [
+            x for x in persons
+            if getattr(x, "fight_anchor", False)
+        ]
+        climbing = [
+            x for x in persons
+            if getattr(x, "suspected_climbing", False)
+        ]
+        unattended = [
+            x for x in behavior_states
+            if getattr(x, "unattended_object", False)
+        ]
 
         if critical_risks:
             risk_level = "CRITICAL"
@@ -50,31 +71,38 @@ class SecurityOfficer:
         summary_lines = []
 
         if persons:
-            summary_lines.append(f"{len(persons)} person(s) are currently visible.")
+            summary_lines.append(
+                f"Hiện phát hiện {len(persons)} người trong khu vực giám sát."
+            )
         else:
-            summary_lines.append("No person is currently visible.")
+            summary_lines.append(
+                "Hiện không phát hiện người trong khu vực giám sát."
+            )
 
         if animals:
-            summary_lines.append(f"{len(animals)} animal(s) are visible and currently treated as non-threatening.")
+            summary_lines.append(
+                f"Hiện phát hiện {len(animals)} động vật và chưa ghi nhận "
+                "nguy cơ."
+            )
 
         if restricted:
             longest = max(restricted, key=lambda x: x.duration)
             summary_lines.append(
-                f"Person ID {longest.tracker_id} is inside the restricted zone "
-                f"for approximately {longest.duration:.1f} seconds."
+                f"Người có ID {longest.tracker_id} đã ở trong vùng cấm khoảng "
+                f"{longest.duration:.1f} giây."
             )
 
         if running:
             ids = ", ".join(str(x.tracker_id) for x in running)
-            summary_lines.append(f"Running behavior detected for ID(s): {ids}.")
+            summary_lines.append(f"Phát hiện hành vi chạy ở ID: {ids}.")
 
         if loitering:
             ids = ", ".join(str(x.tracker_id) for x in loitering)
-            summary_lines.append(f"Loitering behavior detected for ID(s): {ids}.")
+            summary_lines.append(f"Phát hiện hành vi lang thang ở ID: {ids}.")
 
         if falls:
             ids = ", ".join(str(x.tracker_id) for x in falls)
-            summary_lines.append(f"Fall detected for person ID(s): {ids}.")
+            summary_lines.append(f"Phát hiện té ngã ở người có ID: {ids}.")
 
         if lying:
             longest = max(
@@ -82,37 +110,70 @@ class SecurityOfficer:
                 key=lambda x: getattr(x, "action_duration", 0.0)
             )
             summary_lines.append(
-                f"Person ID {longest.tracker_id} has been lying still for "
-                f"approximately "
-                f"{getattr(longest, 'action_duration', 0.0):.1f} seconds."
+                f"Người có ID {longest.tracker_id} đã nằm bất động khoảng "
+                f"{getattr(longest, 'action_duration', 0.0):.1f} giây."
+            )
+
+        if wrong_way:
+            ids = ", ".join(str(x.tracker_id) for x in wrong_way)
+            summary_lines.append(
+                f"Phát hiện di chuyển ngược chiều ở ID: {ids}."
+            )
+
+        if crowds:
+            summary_lines.append(
+                "Phát hiện một nhóm tụ tập gồm khoảng "
+                f"{getattr(crowds[0], 'crowd_size', 0)} người."
+            )
+
+        if fights:
+            summary_lines.append(
+                "Phát hiện chuyển động gần nhau tốc độ cao, nghi có đánh nhau."
+            )
+
+        if climbing:
+            ids = ", ".join(str(x.tracker_id) for x in climbing)
+            summary_lines.append(
+                f"Phát hiện dấu hiệu nghi leo trèo ở ID: {ids}."
+            )
+
+        if unattended:
+            longest = max(
+                unattended,
+                key=lambda x: getattr(x, "unattended_duration", 0.0)
+            )
+            summary_lines.append(
+                "Phát hiện hành lý không có người trông coi khoảng "
+                f"{getattr(longest, 'unattended_duration', 0.0):.1f} giây."
             )
 
         if alerts:
             latest = alerts[-1]
             summary_lines.append(
-                f"The latest alert was: {latest.reason}."
+                f"Cảnh báo mới nhất: "
+                f"{translate_legacy_text(latest.reason).rstrip('.')}."
             )
 
         if risk_level == "CRITICAL":
             recommendation = (
-                "Verify a possible medical emergency immediately. "
-                "Contact on-site security or emergency support and keep "
-                "the camera view under continuous observation."
+                "Xác minh ngay tình huống khẩn cấp y tế có thể xảy ra. "
+                "Liên hệ nhân viên an ninh tại chỗ hoặc lực lượng hỗ trợ "
+                "khẩn cấp và duy trì giám sát liên tục qua camera."
             )
         elif risk_level == "HIGH":
             recommendation = (
-                "Immediate verification is recommended. "
-                "Security personnel should check the restricted area and confirm whether the access is authorized."
+                "Cần xác minh ngay trên camera và tại hiện trường. Nhân viên an "
+                "ninh nên kiểm tra khu vực, giữ khoảng cách an toàn và xử lý theo "
+                "quy trình phù hợp với loại sự cố."
             )
         elif risk_level == "MEDIUM":
             recommendation = (
-                "Continue monitoring the subject. "
-                "Escalate if the behavior continues or if the person enters a protected zone."
+                "Tiếp tục giám sát đối tượng. Nâng mức xử lý nếu hành vi "
+                "kéo dài hoặc người này đi vào khu vực được bảo vệ."
             )
         else:
             recommendation = (
-                "No immediate intervention is required. "
-                "Continue passive monitoring."
+                "Chưa cần can thiệp ngay. Tiếp tục giám sát thụ động."
             )
 
         return LLMResponse(

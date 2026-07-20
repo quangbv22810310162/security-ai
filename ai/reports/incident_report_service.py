@@ -1,12 +1,14 @@
 import time
 
+from localization.vietnamese import translate_legacy_text
+
 
 class IncidentReportService:
 
     def build_from_state(self, state):
         if state is None:
             return {
-                "error": "No security state available"
+                "error": "Chưa có dữ liệu giám sát an ninh"
             }
 
         return {
@@ -14,8 +16,10 @@ class IncidentReportService:
             "camera_id": state.camera_id,
             "camera_name": state.camera_name,
             "overall_risk": state.officer.get("risk_level"),
-            "summary": state.officer.get("summary"),
-            "recommendation": state.officer.get("recommendation"),
+            "summary": translate_legacy_text(state.officer.get("summary")),
+            "recommendation": translate_legacy_text(
+                state.officer.get("recommendation")
+            ),
             "snapshot_path": state.snapshot_path,
             "stats": state.stats,
             "objects": state.objects,

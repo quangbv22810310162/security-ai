@@ -87,14 +87,61 @@ class FallAnalyzer:
         )
         horizontal = bbox_horizontal or pose_horizontal
         rapid_drop = vertical_speed >= self.vertical_speed_threshold
+        safe_lying_zone = bool(
+            getattr(behavior_state, "in_safe_lying_zone", False)
+        )
         motion_speed = float(
             getattr(
                 behavior_state,
-                "speed",
-                behavior_state.avg_speed
+                "normalized_speed",
+                getattr(
+                    behavior_state,
+                    "speed",
+                    behavior_state.avg_speed
+                )
             )
         )
         stationary = motion_speed <= self.lying_max_speed_threshold
+
+        if safe_lying_zone and horizontal:
+            temporal_state.horizontal_since = None
+            temporal_state.stationary_since = None
+            temporal_state.last_stationary_at = None
+            temporal_state.drop_detected_until = 0.0
+            temporal_state.fall_latched_until = 0.0
+            temporal_state.last_center_y = float(
+                behavior_state.center[1]
+            )
+            temporal_state.last_seen_at = now
+            return ActionState(
+                tracker_id=behavior_state.tracker_id,
+                action="normal",
+                confidence=0.0,
+                duration=0.0,
+                pose_available=pose is not None,
+                evidence={
+                    "bbox_aspect_ratio": round(bbox_ratio, 4),
+                    "torso_angle_degrees": (
+                        round(torso_angle, 2)
+                        if torso_angle is not None
+                        else None
+                    ),
+                    "body_angle_degrees": (
+                        round(body_angle, 2)
+                        if body_angle is not None
+                        else None
+                    ),
+                    "vertical_speed_frame_heights_per_second": round(
+                        vertical_speed,
+                        4
+                    ),
+                    "horizontal": horizontal,
+                    "rapid_drop": rapid_drop,
+                    "stationary": stationary,
+                    "safe_lying_zone": True,
+                    "suppressed_by_safe_zone": True
+                }
+            )
 
         if rapid_drop:
             temporal_state.drop_detected_until = (
@@ -226,7 +273,9 @@ class FallAnalyzer:
                 ),
                 "horizontal": horizontal,
                 "rapid_drop": rapid_drop,
-                "stationary": stationary
+                "stationary": stationary,
+                "safe_lying_zone": safe_lying_zone,
+                "suppressed_by_safe_zone": False
             }
         )
 

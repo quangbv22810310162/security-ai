@@ -92,6 +92,32 @@ class APIRBACIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status_code, 200, response.text)
             self.assertTrue(response.json()["ready"])
 
+            original_firebase_configuration = (
+                self.main.firebase_auth_service.configuration
+            )
+            self.main.firebase_auth_service.configuration = lambda: {
+                "enabled": True,
+                "available": True,
+                "client": {
+                    "apiKey": "public-api-key",
+                    "authDomain": "security-ai.firebaseapp.com",
+                    "projectId": "security-ai",
+                    "appId": "1:web:test",
+                    "messagingSenderId": "123456"
+                },
+                "sdk_version": "12.15.0"
+            }
+            try:
+                response = await anonymous.get("/service-worker.js")
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertIn("firebase-messaging-compat.js", response.text)
+                self.assertIn("onBackgroundMessage", response.text)
+                self.assertIn("public-api-key", response.text)
+            finally:
+                self.main.firebase_auth_service.configuration = (
+                    original_firebase_configuration
+                )
+
             AppSettings.METRICS_TOKEN = "integration-metrics-token"
             response = await anonymous.get("/metrics")
             self.assertEqual(response.status_code, 401, response.text)
@@ -152,10 +178,31 @@ class APIRBACIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "zones": [
                     {
                         "name": "Front yard",
+                        "type": "restricted",
                         "points": [
                             {"x": 0.1, "y": 0.1},
                             {"x": 0.8, "y": 0.1},
                             {"x": 0.8, "y": 0.8}
+                        ]
+                    },
+                    {
+                        "name": "Rest area",
+                        "type": "safe_lying",
+                        "points": [
+                            {"x": 0.2, "y": 0.6},
+                            {"x": 0.8, "y": 0.6},
+                            {"x": 0.8, "y": 0.9},
+                            {"x": 0.2, "y": 0.9}
+                        ]
+                    },
+                    {
+                        "name": "Fence",
+                        "type": "climb",
+                        "points": [
+                            {"x": 0.0, "y": 0.0},
+                            {"x": 0.1, "y": 0.0},
+                            {"x": 0.1, "y": 1.0},
+                            {"x": 0.0, "y": 1.0}
                         ]
                     }
                 ]
@@ -236,7 +283,14 @@ class APIRBACIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
             response = await viewer.get("/cameras/camera-a/zones")
             self.assertEqual(response.status_code, 200, response.text)
-            self.assertEqual(len(response.json()["zones"]), 1)
+            self.assertEqual(len(response.json()["zones"]), 3)
+            self.assertEqual(
+                {
+                    zone["type"]
+                    for zone in response.json()["zones"]
+                },
+                {"restricted", "safe_lying", "climb"}
+            )
 
             response = await viewer.put(
                 "/notifications/subscriptions",
@@ -249,6 +303,48 @@ class APIRBACIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 }
             )
             self.assertEqual(response.status_code, 200, response.text)
+
+            self.main.notification_service.providers["push"] = (
+                SimpleNamespace(configured=True, send=lambda *args: None)
+            )
+            response = await anonymous.get("/push/config")
+            self.assertEqual(response.status_code, 401, response.text)
+            response = await viewer.post(
+                "/push/subscriptions",
+                json={
+                    "camera_id": "camera-b",
+                    "device_id": "device0000000001",
+                    "registration_target": "token-" + ("x" * 40),
+                    "device_name": "Integration browser",
+                    "platform": "web",
+                    "minimum_risk": "high"
+                }
+            )
+            self.assertEqual(response.status_code, 403, response.text)
+            response = await viewer.post(
+                "/push/subscriptions",
+                json={
+                    "camera_id": "camera-a",
+                    "device_id": "device0000000001",
+                    "registration_target": "token-" + ("x" * 40),
+                    "device_name": "Integration browser",
+                    "platform": "web",
+                    "minimum_risk": "high"
+                }
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertNotIn(
+                "registration_target",
+                response.json()["subscription"]
+            )
+            response = await viewer.get(
+                "/push/subscriptions?camera_id=camera-a"
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertNotIn(
+                "registration_target",
+                response.json()["subscriptions"][0]
+            )
 
     def _clear_temporary_password_requirement(self, user_id):
         database = Database()
@@ -404,10 +500,15 @@ class _FakeFirebaseAuthenticationError(Exception):
 class _FakeFirebaseAuthService:
 
     def __init__(self, settings):
-        pass
+        self.available = True
 
     def configuration(self):
-        return {"enabled": False}
+        return {
+            "enabled": False,
+            "available": self.available,
+            "client": {},
+            "sdk_version": "12.15.0"
+        }
 
     def verify_id_token(self, token):
         raise _FakeFirebaseAuthenticationError()

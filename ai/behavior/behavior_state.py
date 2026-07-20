@@ -21,11 +21,15 @@ class BehaviorState:
 
     speed: float
     avg_speed: float
+    normalized_speed: float
+    normalized_avg_speed: float
+    motion_scale: float
     is_loitering: bool
     running_count: int
     standing_count: int
 
     in_restricted_zone: bool
+    in_safe_lying_zone: bool
 
     status: str
     bbox: Tuple[float, float, float, float] = (
@@ -39,3 +43,13 @@ class BehaviorState:
     action_duration: float = 0.0
     pose_available: bool = False
     action_evidence: dict = field(default_factory=dict)
+    in_climb_zone: bool = False
+    wrong_way: bool = False
+    crowd_detected: bool = False
+    crowd_anchor: bool = False
+    crowd_size: int = 0
+    unattended_object: bool = False
+    unattended_duration: float = 0.0
+    suspected_fight: bool = False
+    fight_anchor: bool = False
+    suspected_climbing: bool = False

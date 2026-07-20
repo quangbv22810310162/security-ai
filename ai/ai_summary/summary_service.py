@@ -37,20 +37,20 @@ class SummaryService:
 
         lines = []
 
-        lines.append(f"Active persons: {persons}")
-        lines.append(f"Animals: {animals}")
-        lines.append(f"High risk objects: {len(high_risks)}")
-        lines.append(f"Medium risk objects: {len(medium_risks)}")
+        lines.append(f"Số người đang hoạt động: {persons}")
+        lines.append(f"Số động vật: {animals}")
+        lines.append(f"Đối tượng rủi ro cao: {len(high_risks)}")
+        lines.append(f"Đối tượng rủi ro trung bình: {len(medium_risks)}")
 
         if latest_alert:
-            lines.append(f"Latest alert: {latest_alert}")
+            lines.append(f"Cảnh báo mới nhất: {latest_alert}")
 
         if overall == "HIGH":
-            lines.append("Immediate attention is recommended.")
+            lines.append("Khuyến nghị xử lý ngay.")
         elif overall == "MEDIUM":
-            lines.append("Monitor the situation.")
+            lines.append("Tiếp tục giám sát tình hình.")
         else:
-            lines.append("Environment appears normal.")
+            lines.append("Môi trường hiện ở trạng thái bình thường.")
 
         return {
             "overall_risk": overall,

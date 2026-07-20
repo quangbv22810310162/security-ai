@@ -19,6 +19,20 @@ class CameraConfig:
     standing_speed_threshold: float
     standing_duration_seconds: float
     loitering_seconds: float
+    crowd_count_threshold: int
+    crowd_confirmation_seconds: float
+    wrong_way_direction_x: float
+    wrong_way_direction_y: float
+    wrong_way_min_displacement_ratio: float
+    wrong_way_confirmation_seconds: float
+    unattended_object_seconds: float
+    unattended_person_distance_ratio: float
+    unattended_max_speed_threshold: float
+    fight_distance_ratio: float
+    fight_speed_threshold: float
+    fight_confirmation_seconds: float
+    climbing_vertical_ratio: float
+    climbing_confirmation_seconds: float
     fall_aspect_ratio_threshold: float
     fall_torso_angle_threshold: float
     fall_vertical_speed_threshold: float
@@ -28,6 +42,7 @@ class CameraConfig:
     lying_duration_seconds: float
     lying_max_speed_threshold: float
     lying_motion_grace_seconds: float
+    action_missing_grace_seconds: float
 
 
 def _number(item, key, default, minimum, maximum=None):
@@ -86,6 +101,97 @@ def _camera_config(camera_id, name, source, item=None):
             AppSettings.LOITERING_SECONDS,
             0
         ),
+        crowd_count_threshold=int(_number(
+            item,
+            "crowd_count_threshold",
+            AppSettings.CROWD_COUNT_THRESHOLD,
+            2,
+            100
+        )),
+        crowd_confirmation_seconds=_number(
+            item,
+            "crowd_confirmation_seconds",
+            AppSettings.CROWD_CONFIRMATION_SECONDS,
+            0
+        ),
+        wrong_way_direction_x=_number(
+            item,
+            "wrong_way_direction_x",
+            AppSettings.WRONG_WAY_DIRECTION_X,
+            -1,
+            1
+        ),
+        wrong_way_direction_y=_number(
+            item,
+            "wrong_way_direction_y",
+            AppSettings.WRONG_WAY_DIRECTION_Y,
+            -1,
+            1
+        ),
+        wrong_way_min_displacement_ratio=_number(
+            item,
+            "wrong_way_min_displacement_ratio",
+            AppSettings.WRONG_WAY_MIN_DISPLACEMENT_RATIO,
+            0,
+            1
+        ),
+        wrong_way_confirmation_seconds=_number(
+            item,
+            "wrong_way_confirmation_seconds",
+            AppSettings.WRONG_WAY_CONFIRMATION_SECONDS,
+            0
+        ),
+        unattended_object_seconds=_number(
+            item,
+            "unattended_object_seconds",
+            AppSettings.UNATTENDED_OBJECT_SECONDS,
+            0
+        ),
+        unattended_person_distance_ratio=_number(
+            item,
+            "unattended_person_distance_ratio",
+            AppSettings.UNATTENDED_PERSON_DISTANCE_RATIO,
+            0,
+            1
+        ),
+        unattended_max_speed_threshold=_number(
+            item,
+            "unattended_max_speed_threshold",
+            AppSettings.UNATTENDED_MAX_SPEED_THRESHOLD,
+            0
+        ),
+        fight_distance_ratio=_number(
+            item,
+            "fight_distance_ratio",
+            AppSettings.FIGHT_DISTANCE_RATIO,
+            0,
+            1
+        ),
+        fight_speed_threshold=_number(
+            item,
+            "fight_speed_threshold",
+            AppSettings.FIGHT_SPEED_THRESHOLD,
+            0
+        ),
+        fight_confirmation_seconds=_number(
+            item,
+            "fight_confirmation_seconds",
+            AppSettings.FIGHT_CONFIRMATION_SECONDS,
+            0
+        ),
+        climbing_vertical_ratio=_number(
+            item,
+            "climbing_vertical_ratio",
+            AppSettings.CLIMBING_VERTICAL_RATIO,
+            0,
+            1
+        ),
+        climbing_confirmation_seconds=_number(
+            item,
+            "climbing_confirmation_seconds",
+            AppSettings.CLIMBING_CONFIRMATION_SECONDS,
+            0
+        ),
         fall_aspect_ratio_threshold=_number(
             item,
             "fall_aspect_ratio_threshold",
@@ -140,6 +246,13 @@ def _camera_config(camera_id, name, source, item=None):
             "lying_motion_grace_seconds",
             AppSettings.LYING_MOTION_GRACE_SECONDS,
             0
+        ),
+        action_missing_grace_seconds=_number(
+            item,
+            "action_missing_grace_seconds",
+            AppSettings.ACTION_MISSING_GRACE_SECONDS,
+            0,
+            5
         )
     )
 

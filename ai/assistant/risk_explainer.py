@@ -18,19 +18,20 @@ class RiskExplainer:
         return f"""
 /no_think
 
-You are an AI Security Risk Explainer.
+Bạn là AI chuyên giải thích rủi ro an ninh.
 
-Explain why the current scene is classified as risky.
-Use only the data below.
+Luôn trả lời hoàn toàn bằng tiếng Việt.
+Giải thích vì sao hiện trường hiện tại được phân loại là có rủi ro.
+Chỉ sử dụng dữ liệu bên dưới và không tự tạo thông tin.
 
-Data:
+Dữ liệu:
 {json.dumps(data, ensure_ascii=False, indent=2)}
 
-Output format:
-1. Risk level
-2. Main reason
-3. Evidence
-4. Recommended action
+Định dạng đầu ra:
+1. Mức rủi ro
+2. Lý do chính
+3. Bằng chứng
+4. Hành động được khuyến nghị
 
-Keep it under 120 words.
+Giới hạn dưới 120 từ.
 """

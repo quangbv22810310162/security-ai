@@ -134,7 +134,7 @@ class VideoEvaluator:
 
         return EvaluationPipeline(
             scenario["camera_id"],
-            scenario["zone"],
+            scenario["zones"],
             scenario["thresholds"],
             monitored_events
         )

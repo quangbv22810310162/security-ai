@@ -5,11 +5,12 @@
 - Multi-camera AI worker, reconnect, threshold và polygon riêng từng camera.
 - Human-in-the-loop cho vòng đời cảnh báo và precision proxy theo phản hồi thật.
 - RBAC, camera ACL, Firebase identity, audit log và session HttpOnly.
-- Notification outbox bền vững cho Telegram, SMS và Zalo.
+- Notification outbox bền vững cho Firebase Web Push đa thiết bị, Telegram và Zalo OA.
 - Readiness, Prometheus metrics, model inventory và trang vận hành admin.
 - Data retention có preview, cleanup an toàn và audit thao tác.
 - Offline evaluation, soak-test runner, regression test và Playwright E2E.
 - Temporal fall/lying detection với bbox fallback, YOLO11 Pose tùy chọn và cảnh báo Critical.
+- Scene analytics cho đám đông, ngược chiều, hành lý không người trông coi, ứng viên đánh nhau và leo trèo theo vùng camera.
 
 ## P1 - Trước khi public domain
 
@@ -22,7 +23,7 @@
 ## P2 - Trải nghiệm web hiện đại
 
 1. Thay MJPEG bằng WebRTC hoặc LL-HLS để giảm băng thông và độ trễ khi xem qua Internet.
-2. Thêm Web Push/FCM với deep-link trực tiếp tới camera và cảnh báo cần xử lý.
+2. Mở rộng Web Push hiện tại bằng deep-link tới đúng camera/cảnh báo và đồng bộ tùy chọn với app native.
 3. Chuyển snapshot/recording sang object storage, mã hóa và signed URL ngắn hạn.
 4. Bổ sung trang lịch sử thông báo, tìm kiếm sự cố và biểu đồ xu hướng theo thời gian.
 5. Hỗ trợ export/import cấu hình camera, vùng cấm và threshold có version.
@@ -30,8 +31,8 @@
 ## P3 - Edge AI và MLOps
 
 1. Export model sang ONNX/TensorRT/OpenVINO tùy phần cứng, benchmark độ chính xác và FPS trước khi đổi runtime.
-2. Tách model chuyên biệt cho lửa/khói/vũ khí; không gán nhãn năng lực mà COCO model không có.
-3. So sánh baseline pose-temporal với X3D/SlowFast/Video Swin trên cùng dataset trước khi chọn model hành động phức tạp.
+2. Tách model chuyên biệt cho lửa/khói/súng; COCO hiện chỉ cung cấp lớp dao và không đủ để đánh giá vũ khí tổng quát.
+3. So sánh ứng viên đánh nhau/leo trèo hiện tại với X3D/SlowFast/Video Swin trên cùng dataset trước khi nâng nhãn từ “nghi ngờ” thành kết luận.
 4. Lưu model version, SHA-256, dataset version và kết quả evaluation cho mỗi lần phát hành.
 5. Theo dõi drift theo camera, điều kiện sáng và khung giờ; yêu cầu người vận hành duyệt mẫu có rủi ro cao.
 6. Dùng canary rollout và rollback khi model mới làm tăng báo động nhầm.

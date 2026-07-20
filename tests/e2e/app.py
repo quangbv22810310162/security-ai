@@ -25,6 +25,7 @@ USERS = {
 }
 zones = []
 subscriptions = {}
+push_subscriptions = {}
 
 
 def identity(request):
@@ -70,6 +71,7 @@ def icon():
 def reset_state(response: Response):
     zones.clear()
     subscriptions.clear()
+    push_subscriptions.clear()
     response.delete_cookie("e2e_user")
     return {"reset": True}
 
@@ -180,8 +182,10 @@ def camera_state(camera_id: str, request: Request):
         "timeline": [],
         "officer": {
             "risk_level": "CRITICAL",
-            "summary": "Person is lying still",
-            "recommendation": "Verify a possible medical emergency immediately."
+            "summary": "Phát hiện người nằm bất động",
+            "recommendation": (
+                "Xác minh ngay tình huống khẩn cấp y tế có thể xảy ra."
+            )
         },
         "snapshot_path": None
     }
@@ -233,7 +237,7 @@ def get_subscriptions(camera_id: str, request: Request):
         "camera_id": camera_id,
         "channels": {
             channel: {"configured": True, "enabled": True}
-            for channel in ("telegram", "sms", "zalo")
+            for channel in ("telegram", "zalo")
         },
         "subscriptions": [
             value
@@ -262,6 +266,32 @@ async def put_subscription(request: Request):
 def notification_test(request: Request):
     identity(request)
     return {"sent": True}
+
+
+@app.get("/push/config")
+def push_config(request: Request):
+    identity(request)
+    return {
+        "enabled": True,
+        "available": False,
+        "configured": False,
+        "vapid_public_key": "",
+        "firebase": {"client": {}, "sdk_version": "12.15.0"},
+        "error": "Firebase Push chưa được cấu hình trong E2E."
+    }
+
+
+@app.get("/push/subscriptions")
+def get_push_subscriptions(camera_id: str, request: Request):
+    user = identity(request)
+    return {
+        "camera_id": camera_id,
+        "subscriptions": [
+            value
+            for key, value in push_subscriptions.items()
+            if key[:2] == (user["username"], camera_id)
+        ]
+    }
 
 
 @app.get("/admin/users")

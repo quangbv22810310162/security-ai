@@ -117,8 +117,11 @@ class AppSettings:
 
     DETECT_CLASSES = _env_int_list(
         "DETECT_CLASSES",
-        [0, 1, 2, 3, 5, 7, 15, 16, 24, 26, 28, 63, 67]
+        [0, 1, 2, 3, 5, 7, 15, 16, 24, 26, 28, 43, 63, 67]
     )
+    KNIFE_CLASS_IDS = _env_int_list("KNIFE_CLASS_IDS", [43])
+    GUN_CLASS_IDS = _env_int_list("GUN_CLASS_IDS", [])
+    WEAPON_CLASS_IDS = _env_int_list("WEAPON_CLASS_IDS", [])
 
     CAMERA_NAME = os.getenv("CAMERA_NAME", "Camera 01")
     CAMERA_SOURCE = os.getenv("CAMERA_SOURCE", "0")
@@ -190,6 +193,14 @@ class AppSettings:
         "RUNNING_SPEED_THRESHOLD",
         100
     )
+    MOTION_REFERENCE_WIDTH = max(
+        1.0,
+        _env_float("MOTION_REFERENCE_WIDTH", 640)
+    )
+    OBJECT_STATE_TTL_SECONDS = max(
+        1.0,
+        _env_float("OBJECT_STATE_TTL_SECONDS", 30)
+    )
     STANDING_SPEED_THRESHOLD = _env_float(
         "STANDING_SPEED_THRESHOLD",
         8
@@ -199,6 +210,47 @@ class AppSettings:
         10
     )
     LOITERING_SECONDS = _env_float("LOITERING_SECONDS", 15)
+    CROWD_COUNT_THRESHOLD = _env_int("CROWD_COUNT_THRESHOLD", 4)
+    CROWD_CONFIRMATION_SECONDS = _env_float(
+        "CROWD_CONFIRMATION_SECONDS",
+        3
+    )
+    WRONG_WAY_DIRECTION_X = _env_float("WRONG_WAY_DIRECTION_X", 0)
+    WRONG_WAY_DIRECTION_Y = _env_float("WRONG_WAY_DIRECTION_Y", 0)
+    WRONG_WAY_MIN_DISPLACEMENT_RATIO = _env_float(
+        "WRONG_WAY_MIN_DISPLACEMENT_RATIO",
+        0.08
+    )
+    WRONG_WAY_CONFIRMATION_SECONDS = _env_float(
+        "WRONG_WAY_CONFIRMATION_SECONDS",
+        1.5
+    )
+    UNATTENDED_OBJECT_SECONDS = _env_float(
+        "UNATTENDED_OBJECT_SECONDS",
+        20
+    )
+    UNATTENDED_PERSON_DISTANCE_RATIO = _env_float(
+        "UNATTENDED_PERSON_DISTANCE_RATIO",
+        0.15
+    )
+    UNATTENDED_MAX_SPEED_THRESHOLD = _env_float(
+        "UNATTENDED_MAX_SPEED_THRESHOLD",
+        5
+    )
+    FIGHT_DISTANCE_RATIO = _env_float("FIGHT_DISTANCE_RATIO", 0.12)
+    FIGHT_SPEED_THRESHOLD = _env_float("FIGHT_SPEED_THRESHOLD", 80)
+    FIGHT_CONFIRMATION_SECONDS = _env_float(
+        "FIGHT_CONFIRMATION_SECONDS",
+        1.5
+    )
+    CLIMBING_VERTICAL_RATIO = _env_float(
+        "CLIMBING_VERTICAL_RATIO",
+        0.08
+    )
+    CLIMBING_CONFIRMATION_SECONDS = _env_float(
+        "CLIMBING_CONFIRMATION_SECONDS",
+        1
+    )
 
     POSE_ENABLED = _env_bool("POSE_ENABLED", False)
     POSE_MODEL_PATH = os.getenv(
@@ -250,6 +302,10 @@ class AppSettings:
     LYING_MOTION_GRACE_SECONDS = _env_float(
         "LYING_MOTION_GRACE_SECONDS",
         0.5
+    )
+    ACTION_MISSING_GRACE_SECONDS = _env_float(
+        "ACTION_MISSING_GRACE_SECONDS",
+        1.0
     )
 
     ALERT_RESOLVE_AFTER_SECONDS = _env_float(
@@ -345,6 +401,10 @@ class AppSettings:
         "FIREBASE_MESSAGING_SENDER_ID",
         ""
     ).strip()
+    FIREBASE_VAPID_PUBLIC_KEY = os.getenv(
+        "FIREBASE_VAPID_PUBLIC_KEY",
+        ""
+    ).strip()
     FIREBASE_WEB_SDK_VERSION = os.getenv(
         "FIREBASE_WEB_SDK_VERSION",
         "12.15.0"
@@ -374,24 +434,16 @@ class AppSettings:
         "NOTIFICATION_POLL_SECONDS",
         1
     )
+    PUSH_TOKEN_STALE_DAYS = _env_int(
+        "PUSH_TOKEN_STALE_DAYS",
+        90
+    )
     PUBLIC_BASE_URL = os.getenv(
         "PUBLIC_BASE_URL",
         ""
     ).strip().rstrip("/")
     TELEGRAM_BOT_TOKEN = os.getenv(
         "TELEGRAM_BOT_TOKEN",
-        ""
-    ).strip()
-    TWILIO_ACCOUNT_SID = os.getenv(
-        "TWILIO_ACCOUNT_SID",
-        ""
-    ).strip()
-    TWILIO_AUTH_TOKEN = os.getenv(
-        "TWILIO_AUTH_TOKEN",
-        ""
-    ).strip()
-    TWILIO_FROM_NUMBER = os.getenv(
-        "TWILIO_FROM_NUMBER",
         ""
     ).strip()
     ZALO_OA_ACCESS_TOKEN = os.getenv(

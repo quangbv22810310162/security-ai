@@ -1,5 +1,6 @@
 from behavior.behavior_pipeline import BehaviorPipeline
 from behavior.behavior_state import BehaviorState
+from behavior.scene_behavior_analyzer import SceneBehaviorAnalyzer
 
 
 class BehaviorService:
@@ -15,8 +16,9 @@ class BehaviorService:
             zone_provider,
             thresholds
         )
+        self.scene_analyzer = SceneBehaviorAnalyzer(thresholds)
 
-    def process(self, tracked_objects, frame_shape=None):
+    def process(self, tracked_objects, frame_shape=None, now=None):
 
         self.pipeline.set_frame_shape(frame_shape)
 
@@ -48,11 +50,19 @@ class BehaviorService:
 
                 avg_speed=obj.avg_speed,
 
+                normalized_speed=obj.normalized_speed,
+
+                normalized_avg_speed=obj.normalized_avg_speed,
+
+                motion_scale=obj.motion_scale,
+
                 running_count=obj.running_count,
 
                 standing_count=obj.standing_count,
 
                 in_restricted_zone=obj.in_restricted_zone,
+
+                in_safe_lying_zone=obj.in_safe_lying_zone,
 
                 is_loitering=obj.is_loitering,
 
@@ -80,5 +90,36 @@ class BehaviorService:
             behavior_states.append(
                 behavior_state
             )
+
+        self.scene_analyzer.process(
+            behavior_states,
+            frame_shape,
+            now
+        )
+        tracked_by_id = {
+            tracked_object.tracker_id: tracked_object
+            for tracked_object in tracked_objects
+        }
+
+        for state in behavior_states:
+            tracked_object = tracked_by_id.get(state.tracker_id)
+
+            if tracked_object is None:
+                continue
+
+            for key in (
+                "status",
+                "in_climb_zone",
+                "wrong_way",
+                "crowd_detected",
+                "crowd_anchor",
+                "crowd_size",
+                "unattended_object",
+                "unattended_duration",
+                "suspected_fight",
+                "fight_anchor",
+                "suspected_climbing"
+            ):
+                setattr(tracked_object, key, getattr(state, key))
 
         return behavior_states

@@ -138,6 +138,7 @@
     .zone-canvas { position:absolute; z-index:3; inset:0; width:100%; height:100%; pointer-events:none; }
     .zone-canvas.editing { cursor:crosshair; pointer-events:auto; }
     .zone-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:12px; }
+    .zone-tools select { width:auto; min-width:170px; min-height:36px; padding:7px 10px; font-size:12px; }
     .zone-tools button { min-height:36px; padding:7px 10px; font-size:12px; }
     .zone-instruction { flex:1 1 260px; color:var(--color-muted); font-size:12px; }
     .zone-manager-hidden { display:none !important; }
@@ -175,6 +176,8 @@
     .notification-channel label { display:flex; align-items:center; gap:8px; font-weight:750; }
     .notification-channel input { width:auto; min-height:0; }
     .notification-provider-state { display:block; margin-top:5px; color:var(--color-muted); font-size:11px; }
+    .push-device-copy { align-self:center; color:var(--color-muted); font-size:12px; line-height:1.5; }
+    .push-device-copy strong { display:block; color:var(--color-text); font-size:13px; }
     .notification-actions { display:flex; gap:7px; }
     .notification-actions button { min-height:38px; padding:8px 10px; }
     .notification-deliveries { display:grid; gap:7px; margin-top:12px; }
@@ -641,7 +644,7 @@
 </button>
 <div class="auth-overlay" id="auth_overlay">
   <form class="auth-card" id="login_form">
-    <div class="eyebrow">Security AI</div>
+    <div class="eyebrow">AI AN NINH</div>
     <h2>Đăng nhập hệ thống</h2>
     <p>Đăng nhập để xem camera và dữ liệu an ninh.</p>
     <label for="login_username">Tài khoản</label>
@@ -673,7 +676,7 @@
     <div class="auth-error" id="login_error" role="alert"></div>
   </form>
   <form class="auth-card hidden" id="registration_form">
-    <div class="eyebrow">Security AI</div>
+    <div class="eyebrow">AI AN NINH</div>
     <h2 id="registration_title">Đăng ký tài khoản</h2>
     <p id="registration_description">Tạo tài khoản để sử dụng hệ thống giám sát.</p>
     <label for="registration_username">Tài khoản</label>
@@ -691,7 +694,7 @@
     <div class="auth-error" id="registration_error" role="alert"></div>
   </form>
   <form class="auth-card hidden" id="change_password_form">
-    <div class="eyebrow">Security AI</div>
+    <div class="eyebrow">AI AN NINH</div>
     <h2>Đổi mật khẩu mặc định</h2>
     <p>Tài khoản admin đang dùng mật khẩu demo. Hãy đổi mật khẩu trước khi tiếp tục.</p>
     <label for="current_password">Mật khẩu hiện tại</label>
@@ -708,7 +711,7 @@
   <aside class="sidebar" aria-label="Điều hướng chính">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 4 7v5c0 5.1 3.4 8.7 8 10 4.6-1.3 8-4.9 8-10V7l-8-4Z"/><path d="m9.5 12 1.7 1.7 3.6-3.7"/></svg></div>
-      <div class="brand-copy"><strong>AI SECURITY</strong><span>Command Center</span></div>
+      <div class="brand-copy"><strong>AI AN NINH</strong><span>Trung tâm điều hành</span></div>
     </div>
     <div class="nav-label">GIÁM SÁT</div>
     <nav class="nav-list">
@@ -724,7 +727,7 @@
 
   <div class="workspace" id="overview">
     <header class="topbar">
-      <div><div class="eyebrow">Operations dashboard</div><h1 id="title">TRUNG TÂM GIÁM SÁT AN NINH AI</h1></div>
+      <div><div class="eyebrow">Bảng điều khiển vận hành</div><h1 id="title">TRUNG TÂM GIÁM SÁT AN NINH AI</h1></div>
       <div class="system-meta"><span class="status-pill"><span class="status-dot"></span>Hệ thống đang hoạt động</span><span class="time-pill" id="current_time"></span></div>
     </header>
 
@@ -740,9 +743,14 @@
     <main class="main-grid">
       <div class="content-stack">
         <section class="card" id="live-camera">
-          <div class="card-header"><div class="card-title-wrap"><h2>CAMERA GIÁM SÁT TRỰC TIẾP</h2><div class="card-subtitle">Luồng nhận diện và theo dõi đối tượng theo thời gian thực</div></div><div class="header-actions"><select class="camera-selector" id="camera_selector" aria-label="Chọn camera"></select><button class="secondary camera-restart-button" id="restart_camera_button" type="button">Khởi động lại</button><span class="live-tag">LIVE</span></div></div>
-          <div class="camera-wrap" id="camera_wrap"><img id="live_camera_image" alt="Luồng camera giám sát trực tiếp"><canvas id="zone_canvas" class="zone-canvas" aria-label="Vùng cấm của camera"></canvas><span class="camera-corner tl"></span><span class="camera-corner tr"></span><span class="camera-corner bl"></span><span class="camera-corner br"></span><div class="camera-badge" id="camera_badge">Đang tải camera...</div></div>
+          <div class="card-header"><div class="card-title-wrap"><h2>CAMERA GIÁM SÁT TRỰC TIẾP</h2><div class="card-subtitle">Luồng nhận diện và theo dõi đối tượng theo thời gian thực</div></div><div class="header-actions"><select class="camera-selector" id="camera_selector" aria-label="Chọn camera"></select><button class="secondary camera-restart-button" id="restart_camera_button" type="button">Khởi động lại</button><span class="live-tag">TRỰC TIẾP</span></div></div>
+          <div class="camera-wrap" id="camera_wrap"><img id="live_camera_image" alt="Luồng camera giám sát trực tiếp"><canvas id="zone_canvas" class="zone-canvas" aria-label="Các vùng phân tích của camera"></canvas><span class="camera-corner tl"></span><span class="camera-corner tr"></span><span class="camera-corner bl"></span><span class="camera-corner br"></span><div class="camera-badge" id="camera_badge">Đang tải camera...</div></div>
           <div class="zone-tools" id="zone_tools">
+            <select id="zone_type_select" aria-label="Loại vùng camera">
+              <option value="restricted">Vùng cấm</option>
+              <option value="safe_lying">Vùng nằm an toàn</option>
+              <option value="climb">Vùng hàng rào / leo trèo</option>
+            </select>
             <span class="zone-instruction" id="zone_instruction">Chưa tải vùng cấm.</span>
             <button class="secondary" id="zone_draw_button" type="button">Vẽ vùng cấm</button>
             <button class="secondary" id="zone_undo_button" type="button" disabled>Hoàn tác điểm</button>
@@ -753,7 +761,7 @@
         </section>
 
         <section class="card" id="notification-settings">
-          <div class="card-header"><div><h2>KÊNH CẢNH BÁO CỦA TÔI</h2><div class="card-subtitle">Cấu hình riêng theo camera; Telegram miễn phí, SMS và Zalo cần tài khoản nhà cung cấp</div></div><button class="secondary" id="refresh_notifications" type="button">Làm mới</button></div>
+          <div class="card-header"><div><h2>KÊNH CẢNH BÁO CỦA TÔI</h2><div class="card-subtitle">Cấu hình riêng theo camera qua thông báo Web/App, Telegram hoặc Zalo OA</div></div><button class="secondary" id="refresh_notifications" type="button">Làm mới</button></div>
           <div id="notification_status" class="muted">Đang tải cấu hình cảnh báo...</div>
           <div id="notification_channel_list" class="notification-grid"></div>
           <div id="notification_delivery_list" class="notification-deliveries"></div>
@@ -796,7 +804,7 @@
     <section class="card playback-card" id="recordings"><div class="card-header"><div><h2>XEM LẠI CAMERA</h2><div class="card-subtitle">Chọn ngày và đoạn ghi hình để phát trực tiếp trên trình duyệt</div></div></div><div class="playback-controls"><div class="field"><label for="recording_date">Ngày ghi hình</label><input type="date" id="recording_date"></div><div class="field playback-select"><label for="recording_list">Đoạn ghi hình</label><select id="recording_list"><option value="">Chưa có đoạn ghi hình</option></select></div><div class="playback-actions"><button onclick="loadRecordings()">Tải danh sách</button><button class="secondary" onclick="playSelectedRecording()">Phát lại</button></div></div><video id="recording_player" controls preload="metadata" playsinline></video><div id="recording_status" class="muted playback-status"></div></section>
     <section class="card admin-panel" id="user-management">
       <div class="admin-operations-section">
-        <div class="card-header"><div><h2>VẬN HÀNH HỆ THỐNG</h2><div class="card-subtitle">Readiness, camera, hàng đợi cảnh báo và phiên bản model</div></div><button class="secondary" id="refresh_operations" type="button">Làm mới</button></div>
+        <div class="card-header"><div><h2>VẬN HÀNH HỆ THỐNG</h2><div class="card-subtitle">Mức sẵn sàng, camera, hàng đợi cảnh báo và phiên bản mô hình</div></div><button class="secondary" id="refresh_operations" type="button">Làm mới</button></div>
         <div id="operations_metrics" class="operations-grid"><small>Đang tải trạng thái vận hành...</small></div>
         <div class="retention-panel"><div><strong>Vòng đời dữ liệu riêng tư</strong><div id="retention_status" class="muted">Đang kiểm tra dữ liệu hết hạn...</div></div><button class="danger" id="run_retention" type="button">Xóa dữ liệu hết hạn</button></div>
       </div>
@@ -828,7 +836,13 @@
         bus: "Xe buýt",
         bicycle: "Xe đạp",
         motorcycle: "Xe máy",
-        motorbike: "Xe máy"
+        motorbike: "Xe máy",
+        backpack: "Ba lô",
+        bag: "Túi xách",
+        suitcase: "Va li",
+        knife: "Dao",
+        gun: "Súng",
+        weapon: "Vũ khí"
     };
 
     const RISK_MAP = {
@@ -847,6 +861,11 @@
         possible_fall: "Có thể té ngã",
         fall_detected: "Phát hiện té ngã",
         lying_still: "Nằm bất động",
+        wrong_way: "Đi ngược chiều",
+        crowd_member: "Trong nhóm đông người",
+        possible_fight: "Nghi đánh nhau",
+        possible_climbing: "Nghi leo trèo",
+        unattended_object: "Hành lý không người trông coi",
         suspicious: "Đáng ngờ",
         dangerous: "Nguy hiểm",
         active: "Đang hoạt động",
@@ -896,7 +915,17 @@
         person_running: "Người đang chạy",
         person_fall_detected: "Phát hiện người té ngã",
         person_lying_still: "Phát hiện người nằm bất động",
+        person_wrong_way: "Phát hiện người đi ngược chiều",
+        crowd_detected: "Phát hiện tụ tập đông người",
+        possible_fight: "Phát hiện dấu hiệu nghi đánh nhau",
+        possible_climbing: "Phát hiện dấu hiệu nghi leo trèo",
         person_in_restricted_zone: "Người đi vào vùng cấm",
+        person_standing_long: "Phát hiện người đứng lâu",
+        animal_detected: "Phát hiện động vật",
+        bag_detected: "Phát hiện hành lý",
+        unattended_object: "Phát hiện hành lý không người trông coi",
+        weapon_detected: "Phát hiện vũ khí",
+        unknown_object: "Phát hiện đối tượng chưa xác định",
         loitering_detected: "Phát hiện đi lại hoặc lưu lại bất thường",
         object_detected: "Phát hiện đối tượng",
         alert_created: "Phát sinh cảnh báo",
@@ -912,6 +941,11 @@
         ["Person is lying still", "Phát hiện người nằm bất động"],
         ["Fall detected for person ID(s):", "Phát hiện té ngã ở người có ID:"],
         ["Verify a possible medical emergency immediately.", "Xác minh ngay tình huống khẩn cấp y tế có thể xảy ra."],
+        ["Contact on-site security or emergency support and keep the camera view under continuous observation.", "Liên hệ nhân viên an ninh tại chỗ hoặc lực lượng hỗ trợ khẩn cấp và duy trì giám sát liên tục qua camera."],
+        ["Immediate verification is recommended.", "Cần xác minh ngay."],
+        ["Security personnel should check the restricted area and confirm whether the access is authorized.", "Nhân viên an ninh nên kiểm tra khu vực cấm và xác nhận người này có được phép ra vào hay không."],
+        ["Continue monitoring the subject.", "Tiếp tục giám sát đối tượng."],
+        ["Escalate if the behavior continues or if the person enters a protected zone.", "Nâng mức xử lý nếu hành vi kéo dài hoặc người này đi vào khu vực được bảo vệ."],
         ["Person entered restricted zone", "Người đi vào vùng cấm"],
         ["Alert resolved", "Cảnh báo đã được xử lý"],
         ["Alert created", "Phát sinh cảnh báo"],
@@ -922,6 +956,41 @@
         ["Decision: log_only", "Quyết định: chỉ ghi nhận"],
         ["Decision: send_alert", "Quyết định: gửi cảnh báo"],
         ["Immediate attention is recommended. Security personnel should verify the scene.", "Khuyến nghị xử lý ngay. Nhân viên an ninh cần xác minh hiện trường."]
+    ];
+
+    const LEGACY_TEXT_PATTERNS = [
+        [
+            /(\d+) person\(s\) are currently visible\./gi,
+            (_, count) => `Hiện phát hiện ${count} người trong khu vực giám sát.`
+        ],
+        [
+            /(\d+) animal\(s\) are visible and currently treated as non-threatening\./gi,
+            (_, count) => `Hiện phát hiện ${count} động vật và chưa ghi nhận nguy cơ.`
+        ],
+        [
+            /Person ID (\d+) is inside the restricted zone for approximately ([\d.]+) seconds\./gi,
+            (_, id, seconds) => `Người có ID ${id} đã ở trong vùng cấm khoảng ${seconds} giây.`
+        ],
+        [
+            /Person ID (\d+) has been lying still for approximately ([\d.]+) seconds\./gi,
+            (_, id, seconds) => `Người có ID ${id} đã nằm bất động khoảng ${seconds} giây.`
+        ],
+        [
+            /Person is lying still for ([\d.]+) seconds/gi,
+            (_, seconds) => `Người đã nằm bất động trong ${seconds} giây`
+        ],
+        [
+            /Running behavior detected for ID\(s\): ([^.]+)\./gi,
+            (_, ids) => `Phát hiện hành vi chạy ở ID: ${ids}.`
+        ],
+        [
+            /Loitering behavior detected for ID\(s\): ([^.]+)\./gi,
+            (_, ids) => `Phát hiện hành vi lang thang ở ID: ${ids}.`
+        ],
+        [
+            /Fall detected for person ID\(s\): ([^.]+)\./gi,
+            (_, ids) => `Phát hiện té ngã ở người có ID: ${ids}.`
+        ]
     ];
 
     function escapeHtml(value) {
@@ -938,6 +1007,10 @@
 
         if (EVENT_MAP[text]) {
             return EVENT_MAP[text];
+        }
+
+        for (const [pattern, replacement] of LEGACY_TEXT_PATTERNS) {
+            text = text.replace(pattern, replacement);
         }
 
         for (const [english, vietnamese] of PHRASE_MAP) {
@@ -1060,14 +1133,23 @@
                 <br>
                 Độ tin cậy: ${escapeHtml(obj.confidence ?? 0)} |
                 Thời gian xuất hiện: ${escapeHtml(obj.duration ?? 0)} giây |
-                Tốc độ trung bình: ${escapeHtml(obj.avg_speed ?? 0)}
+                Tốc độ chuẩn hóa: ${escapeHtml(obj.normalized_avg_speed ?? obj.avg_speed ?? 0)}
+                (giá trị gốc: ${escapeHtml(obj.avg_speed ?? 0)})
                 <br>
                 Hành vi AI: ${escapeHtml(statusLabel(obj.action || "normal"))} |
                 Độ tin cậy hành vi: ${escapeHtml(obj.action_confidence ?? 0)} |
-                Pose: ${obj.pose_available ? "Có" : "Dùng bbox"}
+                Tư thế: ${obj.pose_available ? "Có" : "Dùng khung bao"}
                 <br>
-                Khu vực: ${obj.in_restricted_zone ? "Vùng cấm" : "Khu vực bình thường"} |
+                Khu vực: ${obj.in_safe_lying_zone ? "Vùng nằm an toàn" : (obj.in_climb_zone ? "Vùng hàng rào / leo trèo" : (obj.in_restricted_zone ? "Vùng cấm" : "Khu vực bình thường"))} |
                 Đi lại bất thường: ${obj.is_loitering ? "Có" : "Không"}
+                <br>
+                Phân tích nâng cao: ${[
+                    obj.wrong_way ? "Đi ngược chiều" : null,
+                    obj.crowd_detected ? `Nhóm ${obj.crowd_size || 0} người` : null,
+                    obj.unattended_object ? `Hành lý bỏ quên ${obj.unattended_duration || 0} giây` : null,
+                    obj.suspected_fight ? "Nghi đánh nhau" : null,
+                    obj.suspected_climbing ? "Nghi leo trèo" : null
+                ].filter(Boolean).join(", ") || "Không phát hiện"}
             `;
 
             box.appendChild(div);
@@ -1161,7 +1243,7 @@
             ? objects.map(item =>
                 `• ID ${item.tracker_id}: ${objectLabel(item.object_type)} | ` +
                 `Rủi ro ${riskLabel(item.risk_level)} | ` +
-                `${item.in_restricted_zone ? "Trong vùng cấm" : "Ngoài vùng cấm"}`
+                `${item.in_safe_lying_zone ? "Trong vùng nằm an toàn" : (item.in_restricted_zone ? "Trong vùng cấm" : "Ngoài vùng cấm")}`
             ).join("\n")
             : "• Không có đối tượng.";
 
@@ -1204,6 +1286,11 @@ THỐNG KÊ
 • Rủi ro cao: ${stats.high_risk ?? 0}
 • Rủi ro trung bình: ${stats.medium_risk ?? 0}
 • Cảnh báo trong khung hình: ${stats.alerts_in_frame ?? 0}
+• Đi ngược chiều: ${stats.wrong_way ?? 0}
+• Nhóm đông người: ${stats.crowds ?? 0}
+• Hành lý không người trông coi: ${stats.unattended_objects ?? 0}
+• Dấu hiệu nghi đánh nhau: ${stats.possible_fights ?? 0}
+• Dấu hiệu nghi leo trèo: ${stats.possible_climbing ?? 0}
 
 ĐỐI TƯỢNG
 ${objectLines}
@@ -1659,9 +1746,36 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
     let cameraZones = [];
     let zoneDraft = [];
     let zoneEditing = false;
+    let zoneDraftType = "restricted";
 
     const zoneCanvas = document.getElementById("zone_canvas");
     const zoneContext = zoneCanvas.getContext("2d");
+    const zoneTypeSelect = document.getElementById("zone_type_select");
+    const zoneTypeMeta = {
+        restricted: {
+            name: "Vùng cấm",
+            color: "#ef4444",
+            fill: "rgba(239, 68, 68, .14)"
+        },
+        safe_lying: {
+            name: "Vùng nằm an toàn",
+            color: "#0ea5e9",
+            fill: "rgba(14, 165, 233, .16)"
+        },
+        climb: {
+            name: "Vùng hàng rào / leo trèo",
+            color: "#f59e0b",
+            fill: "rgba(245, 158, 11, .16)"
+        }
+    };
+
+    function selectedZoneType() {
+        return zoneTypeSelect.value || "restricted";
+    }
+
+    function zoneMeta(zoneType = selectedZoneType()) {
+        return zoneTypeMeta[zoneType] || zoneTypeMeta.restricted;
+    }
 
     function canManageZones() {
         return ["admin", "operator"].includes(currentIdentity?.role);
@@ -1714,13 +1828,24 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
         zoneContext.clearRect(0, 0, zoneCanvas.width, zoneCanvas.height);
         const imageRect = zoneImageRect();
         const zones = zoneEditing || zoneDraft.length
-            ? [{ points: zoneDraft }]
+            ? [
+                ...cameraZones.filter(
+                    zone => (zone.type || "restricted") !== zoneDraftType
+                ),
+                {
+                    type: zoneDraftType,
+                    points: zoneDraft,
+                    draft: true
+                }
+            ]
             : cameraZones;
 
         zones.forEach((zone, zoneIndex) => {
             if (!zone.points?.length) {
                 return;
             }
+
+            const meta = zoneMeta(zone.type || "restricted");
 
             zoneContext.beginPath();
             zone.points.forEach((point, index) => {
@@ -1736,19 +1861,19 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
 
             if (zone.points.length >= 3) {
                 zoneContext.closePath();
-                zoneContext.fillStyle = zoneEditing
+                zoneContext.fillStyle = zone.draft
                     ? "rgba(245, 158, 11, .18)"
-                    : "rgba(239, 68, 68, .14)";
+                    : meta.fill;
                 zoneContext.fill();
             }
 
-            zoneContext.strokeStyle = zoneEditing
+            zoneContext.strokeStyle = zone.draft
                 ? "#f59e0b"
-                : "#ef4444";
+                : meta.color;
             zoneContext.lineWidth = 2;
             zoneContext.stroke();
 
-            if (zoneEditing || zoneDraft.length) {
+            if (zone.draft) {
                 zone.points.forEach((point, index) => {
                     const x = imageRect.x + point.x * imageRect.width;
                     const y = imageRect.y + point.y * imageRect.height;
@@ -1770,10 +1895,22 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
 
     function updateZoneButtons() {
         const canManage = canManageZones();
+        const selectedType = selectedZoneType();
+        const meta = zoneMeta(selectedType);
+        const hasSelectedZone = cameraZones.some(
+            zone => (zone.type || "restricted") === selectedType
+        );
         document.getElementById("zone_tools").classList.toggle(
             "zone-manager-hidden",
             !canManage
         );
+        zoneTypeSelect.disabled = zoneEditing;
+        document.getElementById("zone_draw_button").textContent =
+            `Vẽ ${meta.name.toLowerCase()}`;
+        document.getElementById("zone_save_button").textContent =
+            `Lưu ${meta.name.toLowerCase()}`;
+        document.getElementById("zone_delete_button").textContent =
+            `Xóa ${meta.name.toLowerCase()}`;
         document.getElementById("zone_undo_button").disabled =
             !zoneEditing || !zoneDraft.length;
         document.getElementById("zone_finish_button").disabled =
@@ -1781,7 +1918,7 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
         document.getElementById("zone_save_button").disabled =
             zoneEditing || zoneDraft.length < 3;
         document.getElementById("zone_delete_button").disabled =
-            !cameraZones.length;
+            !hasSelectedZone;
     }
 
     async function loadCameraZones() {
@@ -1804,11 +1941,20 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
                 throw new Error(result.detail || "Không thể tải vùng cấm.");
             }
 
-            cameraZones = result.zones || [];
+            cameraZones = (result.zones || []).map(zone => ({
+                ...zone,
+                type: zone.type || "restricted"
+            }));
+            const restrictedCount = cameraZones.filter(
+                zone => zone.type === "restricted"
+            ).length;
+            const safeCount = cameraZones.filter(
+                zone => zone.type === "safe_lying"
+            ).length;
             setZoneInstruction(
                 cameraZones.length
-                    ? `Đang áp dụng ${cameraZones.length} vùng cấm cho camera này.`
-                    : "Camera này chưa có vùng cấm. Hãy bấm Vẽ vùng cấm."
+                    ? `Đang áp dụng ${restrictedCount} vùng cấm và ${safeCount} vùng nằm an toàn.`
+                    : "Camera này chưa có vùng. Hãy chọn loại rồi bắt đầu vẽ."
             );
         } catch (error) {
             cameraZones = [];
@@ -1824,18 +1970,27 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
             return;
         }
 
+        const selectedType = selectedZoneType();
+        const meta = zoneMeta(selectedType);
+        const hasSelectedZone = cameraZones.some(
+            zone => (zone.type || "restricted") === selectedType
+        );
+
         if (
-            cameraZones.length
-            && !window.confirm("Vẽ mới sẽ thay thế vùng cấm hiện tại. Tiếp tục?")
+            hasSelectedZone
+            && !window.confirm(
+                `Vẽ mới sẽ thay thế ${meta.name.toLowerCase()} hiện tại. Tiếp tục?`
+            )
         ) {
             return;
         }
 
         zoneDraft = [];
+        zoneDraftType = selectedType;
         zoneEditing = true;
         zoneCanvas.classList.add("editing");
         setZoneInstruction(
-            "Bấm lần lượt quanh khu vực cần bảo vệ, tối thiểu 3 điểm."
+            `Bấm lần lượt quanh ${meta.name.toLowerCase()}, tối thiểu 3 điểm.`
         );
         updateZoneButtons();
         drawZoneOverlay();
@@ -1859,7 +2014,7 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
         zoneEditing = false;
         zoneCanvas.classList.remove("editing");
         setZoneInstruction(
-            `Đa giác có ${zoneDraft.length} điểm. Bấm Lưu vùng cấm để áp dụng.`
+            `Đa giác có ${zoneDraft.length} điểm. Bấm Lưu để áp dụng.`
         );
         updateZoneButtons();
         drawZoneOverlay();
@@ -1870,13 +2025,29 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
             return;
         }
 
+        const meta = zoneMeta(zoneDraftType);
+        const retainedZones = cameraZones
+            .filter(zone => (zone.type || "restricted") !== zoneDraftType)
+            .map(zone => ({
+                name: zone.name,
+                type: zone.type || "restricted",
+                points: zone.points
+            }));
+
         const response = await fetch(
             `/cameras/${encodeURIComponent(selectedCameraId)}/zones`,
             {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    zones: [{ name: "Vùng cấm", points: zoneDraft }]
+                    zones: [
+                        ...retainedZones,
+                        {
+                            name: meta.name,
+                            type: zoneDraftType,
+                            points: zoneDraft
+                        }
+                    ]
                 })
             }
         );
@@ -1889,26 +2060,40 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
 
         cameraZones = result.zones || [];
         zoneDraft = [];
-        setZoneInstruction("Đã lưu và áp dụng vùng cấm cho camera này.");
+        setZoneInstruction(`Đã lưu và áp dụng ${meta.name.toLowerCase()}.`);
         updateZoneButtons();
         drawZoneOverlay();
     }
 
     async function deleteCameraZones() {
+        const selectedType = selectedZoneType();
+        const meta = zoneMeta(selectedType);
+        const hasSelectedZone = cameraZones.some(
+            zone => (zone.type || "restricted") === selectedType
+        );
+
         if (
             !selectedCameraId
-            || !cameraZones.length
-            || !window.confirm("Xóa toàn bộ vùng cấm của camera này?")
+            || !hasSelectedZone
+            || !window.confirm(`Xóa ${meta.name.toLowerCase()} của camera này?`)
         ) {
             return;
         }
+
+        const retainedZones = cameraZones
+            .filter(zone => (zone.type || "restricted") !== selectedType)
+            .map(zone => ({
+                name: zone.name,
+                type: zone.type || "restricted",
+                points: zone.points
+            }));
 
         const response = await fetch(
             `/cameras/${encodeURIComponent(selectedCameraId)}/zones`,
             {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ zones: [] })
+                body: JSON.stringify({ zones: retainedZones })
             }
         );
         const result = await response.json().catch(() => ({}));
@@ -1918,9 +2103,9 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
             return;
         }
 
-        cameraZones = [];
+        cameraZones = result.zones || [];
         zoneDraft = [];
-        setZoneInstruction("Đã xóa vùng cấm. AI sẽ không kiểm tra xâm nhập vùng.");
+        setZoneInstruction(`Đã xóa ${meta.name.toLowerCase()}.`);
         updateZoneButtons();
         drawZoneOverlay();
     }
@@ -1976,6 +2161,25 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
         "click",
         deleteCameraZones
     );
+    zoneTypeSelect.addEventListener("change", () => {
+        if (zoneEditing) {
+            return;
+        }
+
+        zoneDraft = [];
+        zoneDraftType = selectedZoneType();
+        const meta = zoneMeta();
+        const exists = cameraZones.some(
+            zone => (zone.type || "restricted") === selectedZoneType()
+        );
+        setZoneInstruction(
+            exists
+                ? `${meta.name} đang được áp dụng cho camera này.`
+                : `Camera chưa có ${meta.name.toLowerCase()}.`
+        );
+        updateZoneButtons();
+        drawZoneOverlay();
+    });
     document.getElementById("live_camera_image").addEventListener(
         "load",
         resizeZoneCanvas
@@ -1987,15 +2191,23 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
             label: "Telegram",
             placeholder: "Chat ID, ví dụ 123456789"
         },
-        sms: {
-            label: "SMS",
-            placeholder: "Số quốc tế, ví dụ +84901234567"
-        },
         zalo: {
             label: "Zalo OA",
             placeholder: "Zalo UID của người nhận"
         }
     };
+    const notificationDeliveryLabels = {
+        telegram: "Telegram",
+        zalo: "Zalo OA",
+        push: "Thông báo Web/App"
+    };
+    const pushDeviceStorageKey = "security-ai-push-device-id";
+    let volatilePushDeviceId = "";
+    let pushConfiguration = null;
+    let firebaseMessagingModule = null;
+    let firebaseMessagingClient = null;
+    let foregroundMessageUnsubscribe = null;
+    let serviceWorkerRegistrationPromise = null;
 
     async function loadNotificationSettings(successMessage = "") {
         if (!selectedCameraId) {
@@ -2016,6 +2228,7 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
             }
 
             renderNotificationSettings(result);
+            await loadPushSettings();
             status.textContent = successMessage ||
                 `Cấu hình cho ${cameraNames[selectedCameraId] || selectedCameraId}`;
         } catch (error) {
@@ -2065,7 +2278,10 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
               <div class="quality-note"><b>${escapeHtml(statusText)}</b> · ${escapeHtml(result.note)}</div>
             `;
         } catch (error) {
-            box.innerHTML = `<small>Không thể tải chất lượng AI: ${escapeHtml(error)}</small>`;
+            box.innerHTML = (
+                "<small>Không thể tải dữ liệu hậu kiểm AI. " +
+                "Vui lòng kiểm tra kết nối máy chủ rồi thử lại.</small>"
+            );
         }
     }
 
@@ -2117,11 +2333,370 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
         deliveries.innerHTML = recent.length
             ? `<div class="muted">Lần gửi gần đây</div>${recent.map(item => `
                 <div class="notification-delivery">
-                  <span>${escapeHtml(notificationChannelMeta[item.channel]?.label || item.channel)} · ${escapeHtml(formatTime(item.created_at))}</span>
+                  <span>${escapeHtml(notificationDeliveryLabels[item.channel] || item.channel)} · ${escapeHtml(formatTime(item.created_at))}</span>
                   <span class="${item.status === "sent" ? "low" : item.status === "failed" ? "high" : "medium"}">${item.status === "sent" ? "Đã gửi" : item.status === "failed" ? "Thất bại" : item.status === "sending" ? "Đang gửi" : item.status === "retrying" ? "Sẽ thử lại" : "Đang chờ"}${item.attempt_count ? ` · lần ${item.attempt_count}` : ""}${item.error ? ` · ${escapeHtml(item.error)}` : ""}</span>
                 </div>
               `).join("")}`
             : "<small>Chưa có lần gửi cảnh báo nào.</small>";
+    }
+
+    function getPushDeviceId() {
+        if (volatilePushDeviceId) {
+            return volatilePushDeviceId;
+        }
+
+        try {
+            const existing = localStorage.getItem(pushDeviceStorageKey);
+
+            if (/^[A-Za-z0-9_-]{16,64}$/.test(existing || "")) {
+                volatilePushDeviceId = existing;
+                return existing;
+            }
+        } catch (error) {
+            console.warn("Không thể đọc mã thiết bị Push:", error);
+        }
+
+        if (crypto.randomUUID) {
+            volatilePushDeviceId = crypto.randomUUID().replaceAll("-", "");
+        } else {
+            const randomBytes = crypto.getRandomValues(new Uint8Array(16));
+            volatilePushDeviceId = Array.from(randomBytes)
+                .map(value => value.toString(16).padStart(2, "0"))
+                .join("");
+        }
+
+        try {
+            localStorage.setItem(pushDeviceStorageKey, volatilePushDeviceId);
+        } catch (error) {
+            console.warn("Không thể lưu mã thiết bị Push:", error);
+        }
+
+        return volatilePushDeviceId;
+    }
+
+    function pushDeviceName() {
+        const userAgent = navigator.userAgent || "";
+        const browser = userAgent.includes("Edg/")
+            ? "Microsoft Edge"
+            : userAgent.includes("Firefox/")
+                ? "Firefox"
+                : userAgent.includes("Chrome/")
+                    ? "Google Chrome"
+                    : userAgent.includes("Safari/")
+                        ? "Safari"
+                        : "Trình duyệt web";
+        const platform = navigator.userAgentData?.platform
+            || navigator.platform
+            || "Thiết bị hiện tại";
+        return `${browser} · ${platform}`.slice(0, 128);
+    }
+
+    function browserPushSupportError() {
+        if (!window.isSecureContext) {
+            return "Web Push cần HTTPS hoặc localhost.";
+        }
+
+        if (!("Notification" in window) || !("serviceWorker" in navigator)) {
+            return "Trình duyệt này chưa hỗ trợ Web Push.";
+        }
+
+        if (Notification.permission === "denied") {
+            return "Thông báo đang bị chặn trong cài đặt trình duyệt.";
+        }
+
+        return "";
+    }
+
+    async function loadPushSettings() {
+        const container = document.getElementById("notification_channel_list");
+        container.querySelector('[data-channel="push"]')?.remove();
+
+        try {
+            const [configResponse, subscriptionsResponse] = await Promise.all([
+                fetch("/push/config", { cache: "no-store" }),
+                fetch(
+                    `/push/subscriptions?camera_id=${encodeURIComponent(selectedCameraId)}`,
+                    { cache: "no-store" }
+                )
+            ]);
+            const config = await configResponse.json().catch(() => ({}));
+            const subscriptionsResult = await subscriptionsResponse.json()
+                .catch(() => ({}));
+
+            if (!configResponse.ok || !subscriptionsResponse.ok) {
+                throw new Error(
+                    config.detail
+                    || subscriptionsResult.detail
+                    || "Không thể tải cấu hình Web Push."
+                );
+            }
+
+            pushConfiguration = config;
+            const currentSubscription = (
+                subscriptionsResult.subscriptions || []
+            ).find(item => item.device_id === getPushDeviceId()) || null;
+            renderPushSettings(config, currentSubscription);
+
+            if (
+                currentSubscription
+                && config.available
+                && ("Notification" in window)
+                && Notification.permission === "granted"
+            ) {
+                refreshPushRegistration(currentSubscription.minimum_risk)
+                    .catch(error => console.warn(
+                        "Không thể làm mới Firebase token:",
+                        error
+                    ));
+            }
+        } catch (error) {
+            renderPushSettings(
+                {
+                    available: false,
+                    error: error.message || String(error)
+                },
+                null
+            );
+        }
+    }
+
+    function renderPushSettings(config, currentSubscription) {
+        const container = document.getElementById("notification_channel_list");
+        const supportError = browserPushSupportError();
+        const providerState = supportError
+            || (config.available
+                ? "Firebase đã sẵn sàng"
+                : (config.error || "Máy chủ chưa cấu hình Firebase Push"));
+        const row = document.createElement("div");
+        row.className = "notification-row push-notification-row";
+        row.dataset.channel = "push";
+        row.dataset.subscribed = currentSubscription ? "true" : "false";
+        row.innerHTML = `
+          <div class="notification-channel">
+            <label>Thông báo Web/App</label>
+            <span class="notification-provider-state">${escapeHtml(providerState)}</span>
+          </div>
+          <div class="push-device-copy">
+            <strong>${escapeHtml(pushDeviceName())}</strong>
+            ${currentSubscription
+                ? `Đã bật · token …${escapeHtml(currentSubscription.token_suffix || "")}`
+                : "Chưa bật cho thiết bị và camera này"}
+          </div>
+          <label class="field"><span>Gửi từ mức</span><select class="push-risk"><option value="medium">Trung bình</option><option value="high">Cao</option><option value="critical">Nghiêm trọng</option></select></label>
+          <div class="notification-actions"><button class="push-save" type="button">${currentSubscription ? "Lưu ngưỡng" : "Bật"}</button><button class="secondary push-test" type="button">Gửi thử</button><button class="danger push-disable" type="button">Tắt</button></div>
+        `;
+        const available = Boolean(config.available && !supportError);
+        row.querySelector(".push-risk").value =
+            currentSubscription?.minimum_risk || "high";
+        row.querySelector(".push-save").disabled = !available;
+        row.querySelector(".push-test").disabled =
+            !available || !currentSubscription;
+        row.querySelector(".push-disable").disabled = !currentSubscription;
+        row.querySelector(".push-save").addEventListener(
+            "click",
+            () => enablePushForCurrentDevice(row)
+        );
+        row.querySelector(".push-test").addEventListener(
+            "click",
+            () => testPushForCurrentDevice(row)
+        );
+        row.querySelector(".push-disable").addEventListener(
+            "click",
+            () => disablePushForCurrentDevice(row)
+        );
+        container.prepend(row);
+    }
+
+    async function ensureFirebaseMessaging() {
+        if (firebaseMessagingClient && firebaseMessagingModule) {
+            return {
+                client: firebaseMessagingClient,
+                module: firebaseMessagingModule
+            };
+        }
+
+        if (!pushConfiguration?.available) {
+            throw new Error("Firebase Push chưa sẵn sàng.");
+        }
+
+        const sdkVersion = /^[0-9.]+$/.test(
+            pushConfiguration.firebase?.sdk_version || ""
+        )
+            ? pushConfiguration.firebase.sdk_version
+            : "12.15.0";
+        const [appModule, messagingModule] = await Promise.all([
+            import(`https://www.gstatic.com/firebasejs/${sdkVersion}/firebase-app.js`),
+            import(`https://www.gstatic.com/firebasejs/${sdkVersion}/firebase-messaging.js`)
+        ]);
+
+        if (!(await messagingModule.isSupported())) {
+            throw new Error("Trình duyệt này không hỗ trợ Firebase Messaging.");
+        }
+
+        const firebaseApp = appModule.getApps().length
+            ? appModule.getApp()
+            : appModule.initializeApp(pushConfiguration.firebase.client);
+        firebaseMessagingModule = messagingModule;
+        firebaseMessagingClient = messagingModule.getMessaging(firebaseApp);
+
+        if (!foregroundMessageUnsubscribe) {
+            foregroundMessageUnsubscribe = messagingModule.onMessage(
+                firebaseMessagingClient,
+                showForegroundPush
+            );
+        }
+
+        return {
+            client: firebaseMessagingClient,
+            module: firebaseMessagingModule
+        };
+    }
+
+    function showForegroundPush(payload) {
+        const data = payload.data || payload.notification || {};
+        const title = data.title || "AI AN NINH";
+        const body = data.body || "Có cảnh báo an ninh mới.";
+        document.getElementById("notification_status").textContent =
+            `${title}: ${body}`;
+
+        try {
+            const notification = new Notification(title, {
+                body,
+                icon: data.icon || "/app-icon.svg"
+            });
+            notification.onclick = () => window.focus();
+        } catch (error) {
+            console.warn("Không thể hiển thị thông báo foreground:", error);
+        }
+    }
+
+    async function currentFirebaseToken() {
+        const registration = await ensureServiceWorkerRegistration();
+        const messaging = await ensureFirebaseMessaging();
+        const token = await messaging.module.getToken(messaging.client, {
+            vapidKey: pushConfiguration.vapid_public_key,
+            serviceWorkerRegistration: registration
+        });
+
+        if (!token) {
+            throw new Error("Firebase chưa cấp token cho thiết bị này.");
+        }
+
+        return token;
+    }
+
+    async function savePushRegistration(minimumRisk) {
+        const token = await currentFirebaseToken();
+        const response = await fetch("/push/subscriptions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                camera_id: selectedCameraId,
+                device_id: getPushDeviceId(),
+                registration_target: token,
+                device_name: pushDeviceName(),
+                platform: "web",
+                minimum_risk: minimumRisk
+            })
+        });
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            throw new Error(result.detail || "Không thể đăng ký Web Push.");
+        }
+
+        return result;
+    }
+
+    async function refreshPushRegistration(minimumRisk) {
+        return savePushRegistration(minimumRisk);
+    }
+
+    async function enablePushForCurrentDevice(row) {
+        const status = document.getElementById("notification_status");
+        const button = row.querySelector(".push-save");
+        const originalText = button.textContent;
+        button.disabled = true;
+        button.textContent = "Đang bật...";
+
+        try {
+            const permission = Notification.permission === "granted"
+                ? "granted"
+                : await Notification.requestPermission();
+
+            if (permission !== "granted") {
+                throw new Error("Bạn chưa cấp quyền hiển thị thông báo.");
+            }
+
+            await savePushRegistration(row.querySelector(".push-risk").value);
+            await loadNotificationSettings(
+                "Đã bật thông báo Web/App trên thiết bị này."
+            );
+        } catch (error) {
+            status.textContent = error.message || String(error);
+            button.disabled = false;
+            button.textContent = originalText;
+        }
+    }
+
+    async function disablePushForCurrentDevice(row) {
+        const status = document.getElementById("notification_status");
+        const button = row.querySelector(".push-disable");
+        button.disabled = true;
+
+        try {
+            const response = await fetch("/push/subscriptions", {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    camera_id: selectedCameraId,
+                    device_id: getPushDeviceId()
+                })
+            });
+            const result = await response.json().catch(() => ({}));
+
+            if (!response.ok) {
+                throw new Error(result.detail || "Không thể tắt Web Push.");
+            }
+
+            await loadNotificationSettings(
+                "Đã tắt thông báo Web/App cho camera này."
+            );
+        } catch (error) {
+            status.textContent = error.message || String(error);
+            button.disabled = false;
+        }
+    }
+
+    async function testPushForCurrentDevice(row) {
+        const status = document.getElementById("notification_status");
+        const button = row.querySelector(".push-test");
+        const originalText = button.textContent;
+        button.disabled = true;
+        button.textContent = "Đang gửi...";
+
+        try {
+            const response = await fetch("/push/test", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    camera_id: selectedCameraId,
+                    device_id: getPushDeviceId()
+                })
+            });
+            const result = await response.json().catch(() => ({}));
+
+            if (!response.ok) {
+                throw new Error(result.detail || "Gửi thử Web Push thất bại.");
+            }
+
+            status.textContent = "Đã gửi thông báo kiểm tra tới thiết bị này.";
+        } catch (error) {
+            status.textContent = error.message || String(error);
+        } finally {
+            button.disabled = false;
+            button.textContent = originalText;
+        }
     }
 
     async function saveNotificationChannel(row) {
@@ -3047,9 +3622,9 @@ async function initializeFirebaseAuthentication() {
             import(`https://www.gstatic.com/firebasejs/${sdkVersion}/firebase-app.js`),
             import(`https://www.gstatic.com/firebasejs/${sdkVersion}/firebase-auth.js`)
         ]);
-        const firebaseApp = firebaseAppModule.initializeApp(
-            firebaseConfig.client
-        );
+        const firebaseApp = firebaseAppModule.getApps().length
+            ? firebaseAppModule.getApp()
+            : firebaseAppModule.initializeApp(firebaseConfig.client);
         firebaseAuthModule = authModule;
         firebaseAuthClient = authModule.getAuth(firebaseApp);
         firebaseAuthClient.useDeviceLanguage();
@@ -3612,9 +4187,27 @@ window.addEventListener("appinstalled", () => {
     installAppButton.classList.remove("visible");
 });
 
+function ensureServiceWorkerRegistration() {
+    if (!("serviceWorker" in navigator)) {
+        return Promise.reject(
+            new Error("Trình duyệt này không hỗ trợ Service Worker.")
+        );
+    }
+
+    if (!serviceWorkerRegistrationPromise) {
+        serviceWorkerRegistrationPromise = navigator.serviceWorker
+            .register("/service-worker.js")
+            .then(() => navigator.serviceWorker.ready);
+    }
+
+    return serviceWorkerRegistrationPromise;
+}
+
 if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-        navigator.serviceWorker.register("/service-worker.js");
+        ensureServiceWorkerRegistration().catch(error => {
+            console.warn("Không thể đăng ký Service Worker:", error);
+        });
     });
 }
 </script>

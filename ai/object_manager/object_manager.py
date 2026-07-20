@@ -3,13 +3,22 @@ import time
 from object_manager.tracked_object import TrackedObject
 from object_manager.state_updater import StateUpdater
 from objects.object_mapper import ObjectMapper
+from settings.app_settings import AppSettings
 
 
 class ObjectManager:
 
-    def __init__(self):
+    def __init__(self, object_ttl_seconds=None):
         self.objects = {}
         self.state_updater = StateUpdater()
+        self.object_ttl_seconds = max(
+            1.0,
+            float(
+                object_ttl_seconds
+                if object_ttl_seconds is not None
+                else AppSettings.OBJECT_STATE_TTL_SECONDS
+            )
+        )
 
     def update(self, detections, current_time=None):
         current_time = (
@@ -18,8 +27,10 @@ class ObjectManager:
             else float(current_time)
         )
         tracked_objects = []
+        active_object_keys = set()
 
         if detections.tracker_id is None:
+            self._cleanup_stale_objects(current_time, active_object_keys)
             return tracked_objects
 
         for xyxy, tracker_id, class_id, confidence in zip(
@@ -43,6 +54,7 @@ class ObjectManager:
             object_type = ObjectMapper.map_coco(class_id)
 
             object_key = f"{object_type.value}_{tracker_id}"
+            active_object_keys.add(object_key)
 
             if object_key not in self.objects:
                 self.objects[object_key] = TrackedObject(
@@ -85,4 +97,16 @@ class ObjectManager:
 
             tracked_objects.append(tracked_object)
 
+        self._cleanup_stale_objects(current_time, active_object_keys)
         return tracked_objects
+
+    def _cleanup_stale_objects(self, current_time, active_object_keys):
+        for object_key, tracked_object in list(self.objects.items()):
+            if object_key in active_object_keys:
+                continue
+
+            if (
+                current_time - tracked_object.last_seen
+                >= self.object_ttl_seconds
+            ):
+                self.objects.pop(object_key, None)

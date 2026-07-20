@@ -18,19 +18,20 @@ class TimelineNarrator:
         return f"""
 /no_think
 
-You are an AI Security Timeline Analyst.
+Bạn là AI phân tích dòng thời gian an ninh.
 
-Convert the security timeline into a clear chronological explanation.
-Use only the data below.
+Luôn trả lời hoàn toàn bằng tiếng Việt.
+Chuyển dòng thời gian an ninh thành phần giải thích rõ ràng theo thứ tự.
+Chỉ sử dụng dữ liệu bên dưới và không tự tạo thông tin.
 
-Data:
+Dữ liệu:
 {json.dumps(data, ensure_ascii=False, indent=2)}
 
-Output format:
-- What happened first
-- How the risk changed
-- What action was recommended
-- Final situation
+Định dạng đầu ra:
+- Sự việc xảy ra đầu tiên
+- Diễn biến thay đổi mức rủi ro
+- Hành động đã được khuyến nghị
+- Tình hình cuối cùng
 
-Keep it under 150 words.
+Giới hạn dưới 150 từ.
 """

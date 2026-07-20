@@ -19,11 +19,17 @@ class EvaluationPipeline:
     def __init__(
         self,
         camera_id,
-        zone,
+        zones,
         thresholds,
         monitored_events
     ):
         profile = SimpleNamespace(
+            motion_reference_width=float(
+                thresholds.get(
+                    "motion_reference_width",
+                    AppSettings.MOTION_REFERENCE_WIDTH
+                )
+            ),
             confidence=float(
                 thresholds.get("confidence", AppSettings.CONFIDENCE)
             ),
@@ -104,9 +110,15 @@ class EvaluationPipeline:
                     "lying_motion_grace_seconds",
                     AppSettings.LYING_MOTION_GRACE_SECONDS
                 )
+            ),
+            action_missing_grace_seconds=float(
+                thresholds.get(
+                    "action_missing_grace_seconds",
+                    AppSettings.ACTION_MISSING_GRACE_SECONDS
+                )
             )
         )
-        zone_provider = _EvaluationZoneProvider(camera_id, zone)
+        zone_provider = _EvaluationZoneProvider(camera_id, zones)
         self.inference = Inference(
             Detector(),
             confidence=profile.confidence
@@ -204,12 +216,12 @@ class EvaluationPipeline:
 
 class _EvaluationZoneProvider:
 
-    def __init__(self, camera_id, points):
+    def __init__(self, camera_id, zones):
         self.camera_id = camera_id
-        self.points = points
+        self.zones = zones
 
     def get(self, camera_id):
-        if camera_id != self.camera_id or len(self.points) < 3:
+        if camera_id != self.camera_id:
             return []
 
-        return [{"name": "Evaluation zone", "points": self.points}]
+        return self.zones
