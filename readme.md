@@ -138,6 +138,8 @@ cd ai
 
 Kết quả calibration và giới hạn diễn giải được ghi tại `docs/urfd-evaluation.md`.
 
+Tập kiểm thử độc lập `06-15` dùng `docs/evaluation-urfd-holdout.json`; kết quả và phân tích lỗi được ghi tại `docs/urfd-holdout-evaluation.md`.
+
 Sao chép `docs/evaluation-manifest.example.json`, sửa đường dẫn video, polygon, threshold và khoảng thời gian kỳ vọng. Sau đó chạy đúng pipeline YOLO → ByteTrack → Behavior → Pose/Temporal Action → Risk:
 
 ```powershell
