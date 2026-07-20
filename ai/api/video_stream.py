@@ -16,8 +16,17 @@ from storage.recording_service import RecordingService
 
 class VideoStream:
 
-    def __init__(self, event_bus=None, camera_config=None):
+    def __init__(
+        self,
+        event_bus=None,
+        camera_config=None,
+        zone_provider=None,
+        notification_service=None
+    ):
         self.event_bus = event_bus
+        self.zone_provider = zone_provider
+        self.notification_service = notification_service
+        self.camera_config = camera_config
         self.state_builder = StateBuilder()
         self.camera_id = (
             camera_config.camera_id
@@ -164,6 +173,63 @@ class VideoStream:
         result["camera_id"] = self.camera_id
         result["recording_enabled"] = AppSettings.RECORDING_ENABLED
         result["snapshot_enabled"] = AppSettings.SNAPSHOT_ENABLED
+        result["thresholds"] = {
+            "confidence": getattr(
+                self.camera_config,
+                "confidence",
+                AppSettings.CONFIDENCE
+            ),
+            "running_speed_threshold": getattr(
+                self.camera_config,
+                "running_speed_threshold",
+                AppSettings.RUNNING_SPEED_THRESHOLD
+            ),
+            "standing_speed_threshold": getattr(
+                self.camera_config,
+                "standing_speed_threshold",
+                AppSettings.STANDING_SPEED_THRESHOLD
+            ),
+            "standing_duration_seconds": getattr(
+                self.camera_config,
+                "standing_duration_seconds",
+                AppSettings.STANDING_DURATION_SECONDS
+            ),
+            "loitering_seconds": getattr(
+                self.camera_config,
+                "loitering_seconds",
+                AppSettings.LOITERING_SECONDS
+            ),
+            "fall_aspect_ratio_threshold": getattr(
+                self.camera_config,
+                "fall_aspect_ratio_threshold",
+                AppSettings.FALL_ASPECT_RATIO_THRESHOLD
+            ),
+            "fall_torso_angle_threshold": getattr(
+                self.camera_config,
+                "fall_torso_angle_threshold",
+                AppSettings.FALL_TORSO_ANGLE_THRESHOLD
+            ),
+            "fall_vertical_speed_threshold": getattr(
+                self.camera_config,
+                "fall_vertical_speed_threshold",
+                AppSettings.FALL_VERTICAL_SPEED_THRESHOLD
+            ),
+            "fall_confirmation_seconds": getattr(
+                self.camera_config,
+                "fall_confirmation_seconds",
+                AppSettings.FALL_CONFIRMATION_SECONDS
+            ),
+            "lying_duration_seconds": getattr(
+                self.camera_config,
+                "lying_duration_seconds",
+                AppSettings.LYING_DURATION_SECONDS
+            )
+        }
+        result["pose"] = {
+            "enabled": AppSettings.POSE_ENABLED,
+            "model": AppSettings.POSE_MODEL_PATH,
+            "interval_frames": AppSettings.POSE_INTERVAL_FRAMES
+        }
         return result
 
     def _run(self):
@@ -173,7 +239,10 @@ class VideoStream:
                 camera=Camera(
                     source=self.camera_source,
                     name=self.camera_name
-                )
+                ),
+                camera_id=self.camera_id,
+                zone_provider=self.zone_provider,
+                camera_config=self.camera_config
             )
 
             if AppSettings.RECORDING_ENABLED:
@@ -245,8 +314,31 @@ class VideoStream:
             tracked_detections
         )
         behavior_states = self.app.behavior_service.process(
-            tracked_objects
+            tracked_objects,
+            frame.shape
         )
+        pose_observations = []
+        pose_estimator = getattr(self.app, "pose_estimator", None)
+
+        if pose_estimator is not None:
+            pose_observations = pose_estimator.estimate(
+                frame,
+                tracked_objects
+            )
+
+        action_service = getattr(
+            self.app,
+            "action_recognition_service",
+            None
+        )
+
+        if action_service is not None:
+            behavior_states = action_service.process(
+                behavior_states,
+                pose_observations,
+                frame.shape
+            )
+
         events = self.app.event_service.process(behavior_states)
         risk_states = self.app.risk_service.process(behavior_states)
         alerts = self.app.alert_service.process(risk_states)
@@ -272,7 +364,8 @@ class VideoStream:
             frame,
             tracked_detections,
             behavior_states,
-            risk_states
+            risk_states,
+            pose_observations
         )
 
         if self.recording_service is not None:
@@ -303,10 +396,19 @@ class VideoStream:
         self.app.event_logger.log(events, risk_states)
 
         for alert in alerts:
-            self.app.alert_repository.save(
+            alert_id = self.app.alert_repository.save(
                 alert,
                 camera_id=self.camera_id
             )
+
+            if self.notification_service is not None:
+                self.notification_service.enqueue_alert(
+                    alert_id,
+                    self.camera_id,
+                    self.camera_name,
+                    alert,
+                    snapshot_path
+                )
 
         if new_timeline_items:
             self._publish_state(current_state)
@@ -369,7 +471,10 @@ class VideoStream:
         ):
             return None
 
-        highest_risk = high_risk_items[0]
+        highest_risk = max(
+            high_risk_items,
+            key=lambda item: getattr(item, "score", 0.0)
+        )
         filename = (
             f"incident_{int(now)}_"
             f"tracker_{highest_risk.tracker_id}_"

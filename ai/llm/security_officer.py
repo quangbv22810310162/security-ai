@@ -7,8 +7,21 @@ class SecurityOfficer:
         persons = [x for x in behavior_states if x.object_type.value == "person"]
         animals = [x for x in behavior_states if x.object_type.value in ["cat", "dog", "animal"]]
 
+        critical_risks = [
+            x for x in risk_states
+            if x.risk_level.value == "critical"
+        ]
         high_risks = [x for x in risk_states if x.risk_level.value == "high"]
         medium_risks = [x for x in risk_states if x.risk_level.value == "medium"]
+
+        falls = [
+            x for x in persons
+            if getattr(x, "action", "normal") == "fall_detected"
+        ]
+        lying = [
+            x for x in persons
+            if getattr(x, "action", "normal") == "lying_still"
+        ]
 
         restricted = [
             x for x in behavior_states
@@ -25,7 +38,9 @@ class SecurityOfficer:
             if x.object_type.value == "person" and x.is_loitering
         ]
 
-        if high_risks:
+        if critical_risks:
+            risk_level = "CRITICAL"
+        elif high_risks:
             risk_level = "HIGH"
         elif medium_risks:
             risk_level = "MEDIUM"
@@ -57,13 +72,34 @@ class SecurityOfficer:
             ids = ", ".join(str(x.tracker_id) for x in loitering)
             summary_lines.append(f"Loitering behavior detected for ID(s): {ids}.")
 
+        if falls:
+            ids = ", ".join(str(x.tracker_id) for x in falls)
+            summary_lines.append(f"Fall detected for person ID(s): {ids}.")
+
+        if lying:
+            longest = max(
+                lying,
+                key=lambda x: getattr(x, "action_duration", 0.0)
+            )
+            summary_lines.append(
+                f"Person ID {longest.tracker_id} has been lying still for "
+                f"approximately "
+                f"{getattr(longest, 'action_duration', 0.0):.1f} seconds."
+            )
+
         if alerts:
             latest = alerts[-1]
             summary_lines.append(
                 f"The latest alert was: {latest.reason}."
             )
 
-        if risk_level == "HIGH":
+        if risk_level == "CRITICAL":
+            recommendation = (
+                "Verify a possible medical emergency immediately. "
+                "Contact on-site security or emergency support and keep "
+                "the camera view under continuous observation."
+            )
+        elif risk_level == "HIGH":
             recommendation = (
                 "Immediate verification is recommended. "
                 "Security personnel should check the restricted area and confirm whether the access is authorized."

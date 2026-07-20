@@ -1,5 +1,6 @@
 ultralytics
 supervision
+trackers>=2.5,<3
 opencv-python
 opencv-contrib-python
 torch
@@ -9,6 +10,7 @@ numpy
 pandas
 matplotlib
 fastapi
+httpx>=0.28,<1
 uvicorn
 sqlalchemy
 psycopg2-binary
@@ -23,3 +25,4 @@ langchain
 langgraph
 ollama
 python-multipart
+firebase-admin

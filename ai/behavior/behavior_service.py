@@ -4,10 +4,21 @@ from behavior.behavior_state import BehaviorState
 
 class BehaviorService:
 
-    def __init__(self):
-        self.pipeline = BehaviorPipeline()
+    def __init__(
+        self,
+        camera_id=None,
+        zone_provider=None,
+        thresholds=None
+    ):
+        self.pipeline = BehaviorPipeline(
+            camera_id,
+            zone_provider,
+            thresholds
+        )
 
-    def process(self, tracked_objects):
+    def process(self, tracked_objects, frame_shape=None):
+
+        self.pipeline.set_frame_shape(frame_shape)
 
         behavior_states = []
 
@@ -45,7 +56,9 @@ class BehaviorService:
 
                 is_loitering=obj.is_loitering,
 
-                status=obj.status
+                status=obj.status,
+
+                bbox=obj.bbox
             )
 
             result = self.pipeline.analyze(

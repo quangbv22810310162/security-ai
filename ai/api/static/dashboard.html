@@ -133,8 +133,14 @@
     .live-tag::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--color-danger); animation:pulse 1.7s infinite; }
 
     .camera-wrap { position:relative; overflow:hidden; aspect-ratio:16/9; border:1px solid var(--color-border); border-radius:14px; background:#030712; }
-    .camera-wrap img { width:100%; height:100%; display:block; object-fit:cover; }
+    .camera-wrap img { width:100%; height:100%; display:block; object-fit:contain; }
     .camera-wrap::after { content:""; position:absolute; inset:0; pointer-events:none; background:linear-gradient(180deg,rgba(0,0,0,.04),transparent 60%,rgba(0,0,0,.34)); }
+    .zone-canvas { position:absolute; z-index:3; inset:0; width:100%; height:100%; pointer-events:none; }
+    .zone-canvas.editing { cursor:crosshair; pointer-events:auto; }
+    .zone-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:12px; }
+    .zone-tools button { min-height:36px; padding:7px 10px; font-size:12px; }
+    .zone-instruction { flex:1 1 260px; color:var(--color-muted); font-size:12px; }
+    .zone-manager-hidden { display:none !important; }
     .camera-badge { position:absolute; z-index:2; left:12px; bottom:12px; padding:7px 10px; border:1px solid rgba(255,255,255,.15); border-radius:9px; background:rgba(3,7,18,.72); backdrop-filter:blur(8px); font-size:12px; }
     .camera-selector { min-width:150px; padding:8px 10px; border:1px solid var(--color-border-strong); border-radius:9px; color:var(--color-text); background:var(--color-surface-soft); font:inherit; }
     .camera-restart-button { margin:0; padding:8px 11px; }
@@ -150,10 +156,29 @@
     .item:first-child { padding-top:2px; }
     .item:last-child { border-bottom:0; }
     small, .muted { color:var(--color-muted); }
+    .critical { color:#ef4444; font-weight:800; }
     .high { color:#fb7185; }
     .medium { color:#fbbf24; }
     .low, .info { color:#38bdf8; }
     .none { color:var(--color-muted); }
+    .alert-review-meta { margin-top:8px; color:var(--color-muted); font-size:12px; }
+    .alert-review-actions { display:flex; flex-wrap:wrap; gap:7px; margin-top:9px; }
+    .alert-review-actions button { min-height:34px; padding:7px 10px; font-size:12px; }
+    .review-new { color:#fbbf24; }
+    .review-acknowledged { color:#38bdf8; }
+    .review-resolved { color:#4ade80; }
+    .review-false-positive { color:#c084fc; }
+
+    .notification-grid { display:grid; gap:10px; }
+    .notification-row { display:grid; grid-template-columns:minmax(110px,.55fr) minmax(190px,1.4fr) minmax(130px,.75fr) auto; gap:10px; align-items:end; padding:12px; border:1px solid var(--color-border); border-radius:12px; background:rgba(15,23,42,.42); }
+    .notification-channel { align-self:center; }
+    .notification-channel label { display:flex; align-items:center; gap:8px; font-weight:750; }
+    .notification-channel input { width:auto; min-height:0; }
+    .notification-provider-state { display:block; margin-top:5px; color:var(--color-muted); font-size:11px; }
+    .notification-actions { display:flex; gap:7px; }
+    .notification-actions button { min-height:38px; padding:8px 10px; }
+    .notification-deliveries { display:grid; gap:7px; margin-top:12px; }
+    .notification-delivery { display:flex; justify-content:space-between; gap:12px; padding:8px 10px; border-radius:9px; background:rgba(15,23,42,.45); font-size:12px; }
 
     button {
       min-height:42px; padding:9px 13px; border:1px solid transparent; border-radius:10px; cursor:pointer;
@@ -239,6 +264,8 @@
       .playback-controls { grid-template-columns:1fr; }
       .playback-actions { display:grid; grid-template-columns:1fr 1fr; }
       .advanced-actions { grid-template-columns:1fr; }
+      .notification-row { grid-template-columns:1fr; }
+      .notification-actions { display:grid; grid-template-columns:1fr 1fr; }
     }
     @media (max-width:460px) {
       .topbar { display:block; }
@@ -415,8 +442,10 @@
       position: fixed;
       inset: 0;
       z-index: 3000;
-      display: grid;
-      place-items: center;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      overflow-y: auto;
       padding: 20px;
       background: rgba(5, 10, 22, .92);
       backdrop-filter: blur(14px);
@@ -426,6 +455,7 @@
 
     .auth-card {
       width: min(420px, 100%);
+      margin: auto 0;
       padding: 28px;
       border: 1px solid var(--color-border-strong);
       border-radius: var(--radius-xl);
@@ -435,6 +465,7 @@
 
     .auth-card h2 { margin: 0 0 8px; }
     .auth-card p { margin: 0 0 22px; color: var(--color-muted); }
+    .auth-card.hidden { display: none; }
     .auth-card label { display: block; margin: 14px 0 7px; color: var(--color-muted); }
     .auth-card input {
       width: 100%;
@@ -459,11 +490,123 @@
       cursor: pointer;
     }
 
+    .auth-card button.auth-secondary {
+      margin-top: 10px;
+      border: 1px solid var(--color-border-strong);
+      color: var(--color-text);
+      background: transparent;
+    }
+
+    .auth-card button.auth-secondary:hover {
+      background: var(--color-surface-soft);
+    }
+
+    .auth-card button:disabled {
+      cursor: wait;
+      opacity: .65;
+    }
+
+    .auth-secondary.hidden, .auth-field.hidden { display: none; }
+
+    .firebase-auth { margin-top: 18px; }
+    .firebase-auth.hidden { display: none; }
+    .auth-divider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 18px 0 4px;
+      color: var(--color-muted);
+      font-size: 12px;
+    }
+    .auth-divider::before, .auth-divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--color-border);
+    }
+    .phone-auth-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .phone-auth-actions button { margin-top: 10px; }
+    .phone-auth-panel.hidden { display: none; }
+    .auth-help { margin-top: 7px; color: var(--color-muted); font-size: 12px; }
+    #recaptcha_container { min-height: 0; }
+
+    .admin-panel { display: none; margin-top: 18px; }
+    .admin-panel.visible { display: block; }
+    .admin-nav { display: none; }
+    .admin-nav.visible { display: flex; }
+    .admin-create-form {
+      display: grid;
+      grid-template-columns: minmax(140px, 1.2fr) minmax(180px, 1fr) 130px minmax(180px, 1fr) auto;
+      gap: 10px;
+      align-items: end;
+      padding: 14px;
+      margin-top: 14px;
+      border: 1px solid var(--color-border);
+      border-radius: 14px;
+      background: rgba(15, 23, 42, 0.46);
+    }
+    .admin-create-form .field { margin: 0; }
+    .admin-create-cameras { min-height: 42px; }
+    .admin-user-list { display: grid; gap: 12px; margin-top: 16px; }
+    .admin-user-row {
+      display: grid;
+      grid-template-columns: minmax(140px, 1.3fr) 130px minmax(180px, 1fr) 90px;
+      gap: 10px;
+      align-items: center;
+      padding: 14px;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      background: var(--color-surface-soft);
+    }
+    .admin-user-row select { width: 100%; }
+    .camera-access-options { display: flex; flex-wrap: wrap; gap: 8px; }
+    .camera-access-options label { display: inline-flex; align-items: center; gap: 5px; }
+    .camera-access-options input { width: auto; }
+    .admin-user-meta { color: var(--color-muted); font-size: 12px; }
+    .admin-user-actions { display: grid; gap: 8px; }
+    .admin-user-actions label { display: inline-flex; align-items: center; gap: 6px; }
+    .admin-user-actions input[type="checkbox"] { width: auto; }
+    .admin-user-actions input[type="password"] { min-width: 170px; }
+    .admin-audit-section { margin-top:22px; padding-top:18px; border-top:1px solid var(--color-border); }
+    .admin-audit-list { display:grid; gap:8px; margin-top:12px; max-height:360px; overflow:auto; }
+    .admin-audit-item { padding:10px 12px; border:1px solid var(--color-border); border-radius:10px; background:rgba(15,23,42,.4); }
+    .quality-grid, .operations-grid {
+      display:grid;
+      grid-template-columns:repeat(2,minmax(0,1fr));
+      gap:10px;
+    }
+    .quality-metric, .operation-metric {
+      padding:12px;
+      border:1px solid var(--color-border);
+      border-radius:12px;
+      background:rgba(15,23,42,.46);
+    }
+    .quality-metric span, .operation-metric span {
+      display:block;
+      color:var(--color-muted);
+      font-size:11px;
+      font-weight:700;
+      letter-spacing:.04em;
+      text-transform:uppercase;
+    }
+    .quality-metric strong, .operation-metric strong {
+      display:block;
+      margin-top:5px;
+      font-size:22px;
+    }
+    .quality-note { margin-top:11px; font-size:12px; color:var(--color-muted); }
+    .admin-operations-section { margin-bottom:22px; padding-bottom:20px; border-bottom:1px solid var(--color-border); }
+    .operations-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+    .retention-panel { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-top:12px; padding:12px; border:1px solid var(--color-border); border-radius:12px; background:rgba(15,23,42,.4); }
+    .retention-panel button { flex:none; }
+
     .auth-error {
       min-height: 20px;
       margin-top: 12px;
       color: var(--color-danger);
     }
+
+    .auth-error.success { color: var(--color-success); }
 
     .logout-button {
       position: fixed;
@@ -480,6 +623,13 @@
     }
 
     .logout-button.visible { display: block; }
+
+    @media (max-width: 900px) {
+      .admin-create-form, .admin-user-row { grid-template-columns: 1fr; }
+      .phone-auth-actions { grid-template-columns: 1fr; }
+      .operations-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .retention-panel { align-items:stretch; flex-direction:column; }
+    }
   </style>
 </head>
 <body>
@@ -493,13 +643,65 @@
   <form class="auth-card" id="login_form">
     <div class="eyebrow">Security AI</div>
     <h2>Đăng nhập hệ thống</h2>
-    <p>Nhập tài khoản quản trị để xem camera và dữ liệu an ninh.</p>
+    <p>Đăng nhập để xem camera và dữ liệu an ninh.</p>
     <label for="login_username">Tài khoản</label>
     <input id="login_username" name="username" autocomplete="username" required>
     <label for="login_password">Mật khẩu</label>
     <input id="login_password" name="password" type="password" autocomplete="current-password" required>
     <button type="submit">Đăng nhập</button>
+    <div class="firebase-auth hidden" id="firebase_auth_options">
+      <div class="auth-divider">hoặc</div>
+      <button class="auth-secondary" id="google_sign_in" type="button">Đăng nhập / đăng ký bằng Google</button>
+      <button class="auth-secondary" id="show_phone_auth" type="button">Đăng nhập / đăng ký bằng số điện thoại</button>
+      <div class="phone-auth-panel hidden" id="phone_auth_panel">
+        <label for="phone_number">Số điện thoại</label>
+        <input id="phone_number" type="tel" autocomplete="tel" placeholder="0364256550 hoặc +84364256550">
+        <div class="auth-help">Nếu số chưa có tài khoản, hệ thống sẽ tự tạo tài khoản Viewer sau khi xác thực.</div>
+        <div id="recaptcha_container"></div>
+        <div class="auth-field hidden" id="phone_otp_group">
+          <label for="phone_otp">Mã OTP</label>
+          <input id="phone_otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+        </div>
+        <div class="phone-auth-actions">
+          <button class="auth-secondary" id="send_phone_otp" type="button">Gửi mã OTP</button>
+          <button class="auth-secondary hidden" id="verify_phone_otp" type="button">Xác nhận OTP</button>
+        </div>
+        <button class="auth-secondary" id="cancel_phone_auth" type="button">Quay lại</button>
+      </div>
+    </div>
+    <button class="auth-secondary" id="show_registration" type="button">Chưa có tài khoản? Đăng ký</button>
     <div class="auth-error" id="login_error" role="alert"></div>
+  </form>
+  <form class="auth-card hidden" id="registration_form">
+    <div class="eyebrow">Security AI</div>
+    <h2 id="registration_title">Đăng ký tài khoản</h2>
+    <p id="registration_description">Tạo tài khoản để sử dụng hệ thống giám sát.</p>
+    <label for="registration_username">Tài khoản</label>
+    <input id="registration_username" name="username" autocomplete="username" minlength="3" maxlength="32" required>
+    <label for="registration_password">Mật khẩu</label>
+    <input id="registration_password" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required>
+    <label for="registration_confirm_password">Nhập lại mật khẩu</label>
+    <input id="registration_confirm_password" name="confirm_password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required>
+    <div class="auth-field hidden" id="registration_code_group">
+      <label for="registration_code">Mã đăng ký</label>
+      <input id="registration_code" name="registration_code" type="password" autocomplete="one-time-code">
+    </div>
+    <button type="submit">Tạo tài khoản</button>
+    <button class="auth-secondary" id="show_login" type="button">Đã có tài khoản? Đăng nhập</button>
+    <div class="auth-error" id="registration_error" role="alert"></div>
+  </form>
+  <form class="auth-card hidden" id="change_password_form">
+    <div class="eyebrow">Security AI</div>
+    <h2>Đổi mật khẩu mặc định</h2>
+    <p>Tài khoản admin đang dùng mật khẩu demo. Hãy đổi mật khẩu trước khi tiếp tục.</p>
+    <label for="current_password">Mật khẩu hiện tại</label>
+    <input id="current_password" name="current_password" type="password" autocomplete="current-password" required>
+    <label for="new_password">Mật khẩu mới</label>
+    <input id="new_password" name="new_password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required>
+    <label for="confirm_new_password">Nhập lại mật khẩu mới</label>
+    <input id="confirm_new_password" name="confirm_new_password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required>
+    <button type="submit">Cập nhật mật khẩu</button>
+    <div class="auth-error" id="change_password_error" role="alert"></div>
   </form>
 </div>
 <div class="app-shell">
@@ -515,6 +717,7 @@
       <a class="nav-item" href="#incidents" aria-label="Sự cố"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 2.8 19h18.4L12 3Z"/><path d="M12 9v4M12 17h.01"/></svg><span>Sự cố</span></a>
       <a class="nav-item" href="#ai-assistant" aria-label="Trợ lý AI"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="6" width="16" height="13" rx="3"/><path d="M9 2v4M15 2v4M8 12h.01M16 12h.01M9 16h6"/></svg><span>Trợ lý AI</span></a>
       <a class="nav-item" href="#recordings" aria-label="Bản ghi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4V8Z"/></svg><span>Bản ghi</span></a>
+      <a class="nav-item admin-nav" id="admin_nav" href="#user-management" aria-label="Quản lý người dùng"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0M17 8h4M19 6v4"/></svg><span>Người dùng</span></a>
     </nav>
     <div class="sidebar-footer"><div class="system-health"><span class="status-dot"></span><span>Hệ thống ổn định</span></div><small>Luồng dữ liệu thời gian thực đang hoạt động</small></div>
   </aside>
@@ -536,11 +739,29 @@
 
     <main class="main-grid">
       <div class="content-stack">
-        <section class="card" id="live-camera"><div class="card-header"><div class="card-title-wrap"><h2>CAMERA GIÁM SÁT TRỰC TIẾP</h2><div class="card-subtitle">Luồng nhận diện và theo dõi đối tượng theo thời gian thực</div></div><div class="header-actions"><select class="camera-selector" id="camera_selector" aria-label="Chọn camera"></select><button class="secondary camera-restart-button" id="restart_camera_button" type="button">Khởi động lại</button><span class="live-tag">LIVE</span></div></div><div class="camera-wrap"><img id="live_camera_image" src="/video_feed" alt="Luồng camera giám sát trực tiếp"><span class="camera-corner tl"></span><span class="camera-corner tr"></span><span class="camera-corner bl"></span><span class="camera-corner br"></span><div class="camera-badge" id="camera_badge">Camera 01 · Khu vực chính</div></div></section>
+        <section class="card" id="live-camera">
+          <div class="card-header"><div class="card-title-wrap"><h2>CAMERA GIÁM SÁT TRỰC TIẾP</h2><div class="card-subtitle">Luồng nhận diện và theo dõi đối tượng theo thời gian thực</div></div><div class="header-actions"><select class="camera-selector" id="camera_selector" aria-label="Chọn camera"></select><button class="secondary camera-restart-button" id="restart_camera_button" type="button">Khởi động lại</button><span class="live-tag">LIVE</span></div></div>
+          <div class="camera-wrap" id="camera_wrap"><img id="live_camera_image" alt="Luồng camera giám sát trực tiếp"><canvas id="zone_canvas" class="zone-canvas" aria-label="Vùng cấm của camera"></canvas><span class="camera-corner tl"></span><span class="camera-corner tr"></span><span class="camera-corner bl"></span><span class="camera-corner br"></span><div class="camera-badge" id="camera_badge">Đang tải camera...</div></div>
+          <div class="zone-tools" id="zone_tools">
+            <span class="zone-instruction" id="zone_instruction">Chưa tải vùng cấm.</span>
+            <button class="secondary" id="zone_draw_button" type="button">Vẽ vùng cấm</button>
+            <button class="secondary" id="zone_undo_button" type="button" disabled>Hoàn tác điểm</button>
+            <button class="secondary" id="zone_finish_button" type="button" disabled>Hoàn tất</button>
+            <button id="zone_save_button" type="button" disabled>Lưu vùng cấm</button>
+            <button class="danger" id="zone_delete_button" type="button">Xóa vùng cấm</button>
+          </div>
+        </section>
+
+        <section class="card" id="notification-settings">
+          <div class="card-header"><div><h2>KÊNH CẢNH BÁO CỦA TÔI</h2><div class="card-subtitle">Cấu hình riêng theo camera; Telegram miễn phí, SMS và Zalo cần tài khoản nhà cung cấp</div></div><button class="secondary" id="refresh_notifications" type="button">Làm mới</button></div>
+          <div id="notification_status" class="muted">Đang tải cấu hình cảnh báo...</div>
+          <div id="notification_channel_list" class="notification-grid"></div>
+          <div id="notification_delivery_list" class="notification-deliveries"></div>
+        </section>
 
         <section class="card"><div class="card-header"><div><h2>ĐỐI TƯỢNG ĐANG HOẠT ĐỘNG</h2><div class="card-subtitle">Danh sách đối tượng được AI nhận diện trong phiên hiện tại</div></div></div><div id="objects" class="scroll-panel"></div></section>
 
-        <section class="card" id="incidents"><div class="card-header"><div><h2>BÁO CÁO SỰ CỐ HIỆN TẠI</h2><div class="card-subtitle">Tổng hợp tự động từ dữ liệu nhận diện và đánh giá rủi ro</div></div><button onclick="saveReport()">Lưu báo cáo</button></div><div id="report" class="report-view">Đang chờ dữ liệu hệ thống...</div><div id="snapshot_section" style="display:none;"><h3>Ảnh hiện trường gần nhất</h3><img id="latest_snapshot" alt="Ảnh hiện trường"><div id="snapshot_time" class="muted" style="margin-top:8px;"></div></div></section>
+        <section class="card" id="incidents"><div class="card-header"><div><h2>BÁO CÁO SỰ CỐ HIỆN TẠI</h2><div class="card-subtitle">Tổng hợp tự động từ dữ liệu nhận diện và đánh giá rủi ro</div></div><button id="save_report_button" onclick="saveReport()">Lưu báo cáo</button></div><div id="report" class="report-view">Đang chờ dữ liệu hệ thống...</div><div id="snapshot_section" style="display:none;"><h3>Ảnh hiện trường gần nhất</h3><img id="latest_snapshot" alt="Ảnh hiện trường"><div id="snapshot_time" class="muted" style="margin-top:8px;"></div></div></section>
 <section class="card">
     <div class="card-header">
         <div>
@@ -565,13 +786,35 @@
       <aside>
         <section class="card"><div class="card-header"><div><h2>ĐÁNH GIÁ CỦA AI</h2><div class="card-subtitle">Kết luận và khuyến nghị tức thời</div></div></div><div id="officer">Đang chờ dữ liệu hệ thống...</div></section>
         <section class="card"><div class="card-header"><div><h2>HÀNH ĐỘNG ĐƯỢC ĐỀ XUẤT</h2><div class="card-subtitle">Phản ứng phù hợp theo từng đối tượng</div></div></div><div id="decisions"></div></section>
-        <section class="card" id="ai-assistant"><div class="card-header"><div><h2>TRỢ LÝ ĐIỀU TRA AI</h2><div class="card-subtitle">Hỏi nhanh về rủi ro, sự cố và dòng thời gian</div></div></div><label class="field" for="assistant_question"><span style="display:block;margin-bottom:7px;color:#cbd5e1;font-size:12px;font-weight:650;">Câu hỏi điều tra</span><textarea id="assistant_question" rows="4" placeholder="Ví dụ: Vì sao đối tượng này có mức rủi ro cao?"></textarea></label><div class="button-group ai-primary-actions"><button onclick="askAssistant()">Hỏi trợ lý</button><button class="secondary" onclick="explainRisk()">Giải thích rủi ro</button><button class="secondary" onclick="generateAISessionSummary()">Tóm tắt hiện trường</button></div><details class="advanced-tools"><summary>Công cụ nâng cao</summary><div class="button-group advanced-actions"><button class="secondary" onclick="generateSessionSummary()">Dữ liệu phiên</button><button class="secondary" onclick="generateTimelineNarrative()">Phân tích dòng thời gian</button><button class="secondary" onclick="generateDailyReport()">Báo cáo ngày</button><button class="secondary" onclick="openDailyReportPdf()">Xuất PDF báo cáo ngày</button><button class="danger" onclick="clearAssistantMemory()">Xóa bộ nhớ hội thoại</button></div><div class="incident-search-row"><select id="incident_risk_filter" aria-label="Mức rủi ro cần tìm"><option value="HIGH">Rủi ro cao</option><option value="MEDIUM">Rủi ro trung bình</option><option value="LOW">Rủi ro thấp</option></select><button class="secondary" onclick="searchIncidentsByRisk()">Tìm sự cố</button></div></details><div id="assistant_chat" class="chat-box"><div class="chat-message ai-msg"><b>Trợ lý AI:</b><br>Tôi có thể hỗ trợ giải thích rủi ro, điều tra sự cố, tóm tắt phiên giám sát và tạo báo cáo.</div></div></section>
+        <section class="card" id="ai-assistant"><div class="card-header"><div><h2>TRỢ LÝ ĐIỀU TRA AI</h2><div class="card-subtitle">Hỏi nhanh về rủi ro, sự cố và dòng thời gian</div></div></div><label class="field" for="assistant_question"><span style="display:block;margin-bottom:7px;color:#cbd5e1;font-size:12px;font-weight:650;">Câu hỏi điều tra</span><textarea id="assistant_question" rows="4" placeholder="Ví dụ: Vì sao đối tượng này có mức rủi ro cao?"></textarea></label><div class="button-group ai-primary-actions"><button onclick="askAssistant()">Hỏi trợ lý</button><button class="secondary" onclick="explainRisk()">Giải thích rủi ro</button><button class="secondary" onclick="generateAISessionSummary()">Tóm tắt hiện trường</button></div><details class="advanced-tools"><summary>Công cụ nâng cao</summary><div class="button-group advanced-actions"><button class="secondary" onclick="generateSessionSummary()">Dữ liệu phiên</button><button class="secondary" onclick="generateTimelineNarrative()">Phân tích dòng thời gian</button><button class="secondary" onclick="generateDailyReport()">Báo cáo ngày</button><button class="secondary" onclick="openDailyReportPdf()">Xuất PDF báo cáo ngày</button><button class="danger" id="clear_memory_button" onclick="clearAssistantMemory()">Xóa bộ nhớ hội thoại</button></div><div class="incident-search-row"><select id="incident_risk_filter" aria-label="Mức rủi ro cần tìm"><option value="HIGH">Rủi ro cao</option><option value="MEDIUM">Rủi ro trung bình</option><option value="LOW">Rủi ro thấp</option></select><button class="secondary" onclick="searchIncidentsByRisk()">Tìm sự cố</button></div></details><div id="assistant_chat" class="chat-box"><div class="chat-message ai-msg"><b>Trợ lý AI:</b><br>Tôi có thể hỗ trợ giải thích rủi ro, điều tra sự cố, tóm tắt phiên giám sát và tạo báo cáo.</div></div></section>
         <section class="card"><div class="card-header"><div><h2>DÒNG THỜI GIAN THỰC</h2><div class="card-subtitle">30 sự kiện gần nhất của hệ thống</div></div></div><div id="timeline" class="timeline-box"></div></section>
         <section class="card"><div class="card-header"><div><h2>PHÂN TÍCH MỨC RỦI RO</h2><div class="card-subtitle">Phân bổ sự cố theo mức độ</div></div></div><div id="risk_analytics"></div></section>
+        <section class="card" id="ai-quality"><div class="card-header"><div><h2>CHẤT LƯỢNG AI THỰC TẾ</h2><div class="card-subtitle">Hậu kiểm 30 ngày từ phản hồi của người vận hành</div></div><button class="secondary" id="refresh_ai_quality" type="button">Làm mới</button></div><div id="ai_quality_metrics"><small>Đang tổng hợp phản hồi...</small></div></section>
       </aside>
     </main>
 
     <section class="card playback-card" id="recordings"><div class="card-header"><div><h2>XEM LẠI CAMERA</h2><div class="card-subtitle">Chọn ngày và đoạn ghi hình để phát trực tiếp trên trình duyệt</div></div></div><div class="playback-controls"><div class="field"><label for="recording_date">Ngày ghi hình</label><input type="date" id="recording_date"></div><div class="field playback-select"><label for="recording_list">Đoạn ghi hình</label><select id="recording_list"><option value="">Chưa có đoạn ghi hình</option></select></div><div class="playback-actions"><button onclick="loadRecordings()">Tải danh sách</button><button class="secondary" onclick="playSelectedRecording()">Phát lại</button></div></div><video id="recording_player" controls preload="metadata" playsinline></video><div id="recording_status" class="muted playback-status"></div></section>
+    <section class="card admin-panel" id="user-management">
+      <div class="admin-operations-section">
+        <div class="card-header"><div><h2>VẬN HÀNH HỆ THỐNG</h2><div class="card-subtitle">Readiness, camera, hàng đợi cảnh báo và phiên bản model</div></div><button class="secondary" id="refresh_operations" type="button">Làm mới</button></div>
+        <div id="operations_metrics" class="operations-grid"><small>Đang tải trạng thái vận hành...</small></div>
+        <div class="retention-panel"><div><strong>Vòng đời dữ liệu riêng tư</strong><div id="retention_status" class="muted">Đang kiểm tra dữ liệu hết hạn...</div></div><button class="danger" id="run_retention" type="button">Xóa dữ liệu hết hạn</button></div>
+      </div>
+      <div class="card-header"><div><h2>QUẢN LÝ NGƯỜI DÙNG</h2><div class="card-subtitle">Phân quyền admin, operator, viewer và camera được phép truy cập</div></div><button class="secondary" id="refresh_users" type="button">Làm mới</button></div>
+      <form id="admin_create_user" class="admin-create-form">
+        <label class="field" for="admin_new_username"><span>Tài khoản mới</span><input id="admin_new_username" autocomplete="off" minlength="3" maxlength="32" required></label>
+        <label class="field" for="admin_new_password"><span>Mật khẩu tạm</span><input id="admin_new_password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label>
+        <label class="field" for="admin_new_role"><span>Quyền</span><select id="admin_new_role"><option value="viewer">Viewer</option><option value="operator">Operator</option><option value="admin">Admin</option></select></label>
+        <div><div class="muted">Camera được phép</div><div id="admin_create_cameras" class="camera-access-options admin-create-cameras"></div></div>
+        <button type="submit">Tạo tài khoản</button>
+      </form>
+      <div id="admin_user_status" class="muted"></div>
+      <div id="admin_user_list" class="admin-user-list"></div>
+      <div class="admin-audit-section">
+        <div class="card-header"><div><h3>NHẬT KÝ QUẢN TRỊ</h3><div class="card-subtitle">Theo dõi thay đổi tài khoản và xử lý cảnh báo</div></div><button class="secondary" id="refresh_audit" type="button">Làm mới nhật ký</button></div>
+        <div id="admin_audit_list" class="admin-audit-list"><small>Đang tải nhật ký...</small></div>
+      </div>
+    </section>
   </div>
 </div>
 <script>
@@ -589,6 +832,7 @@
     };
 
     const RISK_MAP = {
+        critical: "NGHIÊM TRỌNG",
         high: "CAO",
         medium: "TRUNG BÌNH",
         low: "THẤP",
@@ -597,6 +841,12 @@
 
     const STATUS_MAP = {
         normal: "Bình thường",
+        running: "Đang chạy",
+        standing_still: "Đứng lâu",
+        object_detected: "Phát hiện đối tượng",
+        possible_fall: "Có thể té ngã",
+        fall_detected: "Phát hiện té ngã",
+        lying_still: "Nằm bất động",
         suspicious: "Đáng ngờ",
         dangerous: "Nguy hiểm",
         active: "Đang hoạt động",
@@ -605,13 +855,31 @@
         open: "Đang mở"
     };
 
+    const REVIEW_STATUS_MAP = {
+        new: "Chưa xử lý",
+        acknowledged: "Đã xem",
+        resolved: "Đã xử lý",
+        false_positive: "Báo động nhầm"
+    };
+
+    const AUDIT_ACTION_MAP = {
+        "user.created": "Tạo tài khoản",
+        "user.updated": "Cập nhật tài khoản",
+        "user.password_reset": "Đặt lại mật khẩu",
+        "alert.reviewed": "Xử lý cảnh báo",
+        "camera.zones_updated": "Cập nhật vùng cấm",
+        "notification.subscription_updated": "Cập nhật kênh cảnh báo"
+    };
+
     const ACTION_MAP = {
+        emergency_alert: "Cảnh báo khẩn cấp",
         send_alert: "Gửi cảnh báo",
         log_only: "Chỉ ghi nhận",
         monitor: "Tiếp tục giám sát",
         verify: "Xác minh hiện trường",
         dispatch_security: "Điều nhân viên an ninh",
-        no_action: "Không cần hành động"
+        no_action: "Không cần hành động",
+        ignore: "Bỏ qua"
     };
 
     const CATEGORY_MAP = {
@@ -626,6 +894,8 @@
     const EVENT_MAP = {
         person_detected: "Phát hiện người",
         person_running: "Người đang chạy",
+        person_fall_detected: "Phát hiện người té ngã",
+        person_lying_still: "Phát hiện người nằm bất động",
         person_in_restricted_zone: "Người đi vào vùng cấm",
         loitering_detected: "Phát hiện đi lại hoặc lưu lại bất thường",
         object_detected: "Phát hiện đối tượng",
@@ -638,6 +908,10 @@
         ["No immediate intervention is required. Continue passive monitoring.", "Chưa cần can thiệp ngay. Tiếp tục theo dõi hệ thống."],
         ["Person detected", "Phát hiện người"],
         ["Person is running", "Người đang chạy"],
+        ["Person fall detected", "Phát hiện người té ngã"],
+        ["Person is lying still", "Phát hiện người nằm bất động"],
+        ["Fall detected for person ID(s):", "Phát hiện té ngã ở người có ID:"],
+        ["Verify a possible medical emergency immediately.", "Xác minh ngay tình huống khẩn cấp y tế có thể xảy ra."],
         ["Person entered restricted zone", "Người đi vào vùng cấm"],
         ["Alert resolved", "Cảnh báo đã được xử lý"],
         ["Alert created", "Phát sinh cảnh báo"],
@@ -686,6 +960,15 @@
     function statusLabel(value) {
         const key = String(value ?? "").toLowerCase();
         return STATUS_MAP[key] || translateText(value) || "Không xác định";
+    }
+
+    function reviewStatusLabel(value) {
+        const key = String(value ?? "new").toLowerCase();
+        return REVIEW_STATUS_MAP[key] || "Không xác định";
+    }
+
+    function auditActionLabel(value) {
+        return AUDIT_ACTION_MAP[value] || String(value || "Thao tác");
     }
 
     function actionLabel(value) {
@@ -778,6 +1061,10 @@
                 Độ tin cậy: ${escapeHtml(obj.confidence ?? 0)} |
                 Thời gian xuất hiện: ${escapeHtml(obj.duration ?? 0)} giây |
                 Tốc độ trung bình: ${escapeHtml(obj.avg_speed ?? 0)}
+                <br>
+                Hành vi AI: ${escapeHtml(statusLabel(obj.action || "normal"))} |
+                Độ tin cậy hành vi: ${escapeHtml(obj.action_confidence ?? 0)} |
+                Pose: ${obj.pose_available ? "Có" : "Dùng bbox"}
                 <br>
                 Khu vực: ${obj.in_restricted_zone ? "Vùng cấm" : "Khu vực bình thường"} |
                 Đi lại bất thường: ${obj.is_loitering ? "Có" : "Không"}
@@ -952,6 +1239,12 @@ Tổng số cảnh báo hiện tại: ${alerts.length}`;
             alerts.forEach(alert => {
                 const div = document.createElement("div");
                 const risk = String(alert.risk_level || "none").toLowerCase();
+                const reviewStatus = String(
+                    alert.review_status || "new"
+                ).toLowerCase();
+                const canReview = ["admin", "operator"].includes(
+                    currentIdentity?.role
+                );
 
                 div.className = "item";
                 div.innerHTML = `
@@ -964,7 +1257,30 @@ Tổng số cảnh báo hiện tại: ${alerts.length}`;
                     ${escapeHtml(translateText(alert.reason || "Không có lý do."))}
                     <br>
                     <small>${escapeHtml(formatTime(alert.timestamp))}</small>
+                    <div class="alert-review-meta">
+                      Xử lý: <b class="review-${escapeHtml(reviewStatus.replaceAll("_", "-"))}">${escapeHtml(reviewStatusLabel(reviewStatus))}</b>
+                      ${alert.reviewed_by_username ? ` · ${escapeHtml(alert.reviewed_by_username)}` : ""}
+                      ${alert.reviewed_at ? ` · ${escapeHtml(formatTime(alert.reviewed_at))}` : ""}
+                      ${alert.review_note ? `<br>Ghi chú: ${escapeHtml(alert.review_note)}` : ""}
+                    </div>
+                    ${canReview ? `
+                      <div class="alert-review-actions">
+                        <button class="secondary" type="button" data-review="acknowledged">Đã xem</button>
+                        <button type="button" data-review="resolved">Đã xử lý</button>
+                        <button class="secondary" type="button" data-review="false_positive">Báo động nhầm</button>
+                        ${reviewStatus !== "new" ? '<button class="secondary" type="button" data-review="new">Mở lại</button>' : ""}
+                      </div>
+                    ` : ""}
                 `;
+
+                div.querySelectorAll("[data-review]").forEach(button => {
+                    button.addEventListener("click", () => {
+                        updateAlertReview(
+                            alert.id,
+                            button.dataset.review
+                        );
+                    });
+                });
 
                 box.appendChild(div);
             });
@@ -1145,7 +1461,10 @@ Tổng số cảnh báo hiện tại: ${alerts.length}`;
 
     async function clearAssistantMemory() {
         try {
-            const res = await fetch("/assistant/clear-memory", { method: "POST" });
+            const res = await fetch(
+                withCamera("/assistant/clear-memory"),
+                { method: "POST" }
+            );
             const data = await res.json();
 
             if (!res.ok || data.error) {
@@ -1337,6 +1656,531 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
 
     let selectedCameraId = null;
     const cameraNames = {};
+    let cameraZones = [];
+    let zoneDraft = [];
+    let zoneEditing = false;
+
+    const zoneCanvas = document.getElementById("zone_canvas");
+    const zoneContext = zoneCanvas.getContext("2d");
+
+    function canManageZones() {
+        return ["admin", "operator"].includes(currentIdentity?.role);
+    }
+
+    function resizeZoneCanvas() {
+        const width = zoneCanvas.clientWidth;
+        const height = zoneCanvas.clientHeight;
+
+        if (zoneCanvas.width !== width || zoneCanvas.height !== height) {
+            zoneCanvas.width = width;
+            zoneCanvas.height = height;
+        }
+
+        drawZoneOverlay();
+    }
+
+    function zoneImageRect() {
+        const image = document.getElementById("live_camera_image");
+        const canvasWidth = zoneCanvas.width;
+        const canvasHeight = zoneCanvas.height;
+
+        if (!image.naturalWidth || !image.naturalHeight) {
+            return { x: 0, y: 0, width: canvasWidth, height: canvasHeight };
+        }
+
+        const imageRatio = image.naturalWidth / image.naturalHeight;
+        const canvasRatio = canvasWidth / canvasHeight;
+
+        if (imageRatio > canvasRatio) {
+            const height = canvasWidth / imageRatio;
+            return {
+                x: 0,
+                y: (canvasHeight - height) / 2,
+                width: canvasWidth,
+                height
+            };
+        }
+
+        const width = canvasHeight * imageRatio;
+        return {
+            x: (canvasWidth - width) / 2,
+            y: 0,
+            width,
+            height: canvasHeight
+        };
+    }
+
+    function drawZoneOverlay() {
+        zoneContext.clearRect(0, 0, zoneCanvas.width, zoneCanvas.height);
+        const imageRect = zoneImageRect();
+        const zones = zoneEditing || zoneDraft.length
+            ? [{ points: zoneDraft }]
+            : cameraZones;
+
+        zones.forEach((zone, zoneIndex) => {
+            if (!zone.points?.length) {
+                return;
+            }
+
+            zoneContext.beginPath();
+            zone.points.forEach((point, index) => {
+                const x = imageRect.x + point.x * imageRect.width;
+                const y = imageRect.y + point.y * imageRect.height;
+
+                if (index === 0) {
+                    zoneContext.moveTo(x, y);
+                } else {
+                    zoneContext.lineTo(x, y);
+                }
+            });
+
+            if (zone.points.length >= 3) {
+                zoneContext.closePath();
+                zoneContext.fillStyle = zoneEditing
+                    ? "rgba(245, 158, 11, .18)"
+                    : "rgba(239, 68, 68, .14)";
+                zoneContext.fill();
+            }
+
+            zoneContext.strokeStyle = zoneEditing
+                ? "#f59e0b"
+                : "#ef4444";
+            zoneContext.lineWidth = 2;
+            zoneContext.stroke();
+
+            if (zoneEditing || zoneDraft.length) {
+                zone.points.forEach((point, index) => {
+                    const x = imageRect.x + point.x * imageRect.width;
+                    const y = imageRect.y + point.y * imageRect.height;
+                    zoneContext.beginPath();
+                    zoneContext.arc(x, y, 5, 0, Math.PI * 2);
+                    zoneContext.fillStyle = index === 0 ? "#22c55e" : "#f59e0b";
+                    zoneContext.fill();
+                    zoneContext.strokeStyle = "#fff";
+                    zoneContext.lineWidth = 1;
+                    zoneContext.stroke();
+                });
+            }
+        });
+    }
+
+    function setZoneInstruction(message) {
+        document.getElementById("zone_instruction").textContent = message;
+    }
+
+    function updateZoneButtons() {
+        const canManage = canManageZones();
+        document.getElementById("zone_tools").classList.toggle(
+            "zone-manager-hidden",
+            !canManage
+        );
+        document.getElementById("zone_undo_button").disabled =
+            !zoneEditing || !zoneDraft.length;
+        document.getElementById("zone_finish_button").disabled =
+            !zoneEditing || zoneDraft.length < 3;
+        document.getElementById("zone_save_button").disabled =
+            zoneEditing || zoneDraft.length < 3;
+        document.getElementById("zone_delete_button").disabled =
+            !cameraZones.length;
+    }
+
+    async function loadCameraZones() {
+        if (!selectedCameraId) {
+            return;
+        }
+
+        zoneEditing = false;
+        zoneDraft = [];
+        zoneCanvas.classList.remove("editing");
+        setZoneInstruction("Đang tải vùng cấm...");
+
+        try {
+            const response = await fetch(
+                `/cameras/${encodeURIComponent(selectedCameraId)}/zones`
+            );
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(result.detail || "Không thể tải vùng cấm.");
+            }
+
+            cameraZones = result.zones || [];
+            setZoneInstruction(
+                cameraZones.length
+                    ? `Đang áp dụng ${cameraZones.length} vùng cấm cho camera này.`
+                    : "Camera này chưa có vùng cấm. Hãy bấm Vẽ vùng cấm."
+            );
+        } catch (error) {
+            cameraZones = [];
+            setZoneInstruction(error.message || String(error));
+        }
+
+        resizeZoneCanvas();
+        updateZoneButtons();
+    }
+
+    function startZoneDrawing() {
+        if (!canManageZones()) {
+            return;
+        }
+
+        if (
+            cameraZones.length
+            && !window.confirm("Vẽ mới sẽ thay thế vùng cấm hiện tại. Tiếp tục?")
+        ) {
+            return;
+        }
+
+        zoneDraft = [];
+        zoneEditing = true;
+        zoneCanvas.classList.add("editing");
+        setZoneInstruction(
+            "Bấm lần lượt quanh khu vực cần bảo vệ, tối thiểu 3 điểm."
+        );
+        updateZoneButtons();
+        drawZoneOverlay();
+    }
+
+    function undoZonePoint() {
+        if (!zoneEditing) {
+            return;
+        }
+
+        zoneDraft.pop();
+        updateZoneButtons();
+        drawZoneOverlay();
+    }
+
+    function finishZoneDrawing() {
+        if (zoneDraft.length < 3) {
+            return;
+        }
+
+        zoneEditing = false;
+        zoneCanvas.classList.remove("editing");
+        setZoneInstruction(
+            `Đa giác có ${zoneDraft.length} điểm. Bấm Lưu vùng cấm để áp dụng.`
+        );
+        updateZoneButtons();
+        drawZoneOverlay();
+    }
+
+    async function saveCameraZone() {
+        if (!selectedCameraId || zoneDraft.length < 3) {
+            return;
+        }
+
+        const response = await fetch(
+            `/cameras/${encodeURIComponent(selectedCameraId)}/zones`,
+            {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    zones: [{ name: "Vùng cấm", points: zoneDraft }]
+                })
+            }
+        );
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            setZoneInstruction(result.detail || "Không thể lưu vùng cấm.");
+            return;
+        }
+
+        cameraZones = result.zones || [];
+        zoneDraft = [];
+        setZoneInstruction("Đã lưu và áp dụng vùng cấm cho camera này.");
+        updateZoneButtons();
+        drawZoneOverlay();
+    }
+
+    async function deleteCameraZones() {
+        if (
+            !selectedCameraId
+            || !cameraZones.length
+            || !window.confirm("Xóa toàn bộ vùng cấm của camera này?")
+        ) {
+            return;
+        }
+
+        const response = await fetch(
+            `/cameras/${encodeURIComponent(selectedCameraId)}/zones`,
+            {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ zones: [] })
+            }
+        );
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            setZoneInstruction(result.detail || "Không thể xóa vùng cấm.");
+            return;
+        }
+
+        cameraZones = [];
+        zoneDraft = [];
+        setZoneInstruction("Đã xóa vùng cấm. AI sẽ không kiểm tra xâm nhập vùng.");
+        updateZoneButtons();
+        drawZoneOverlay();
+    }
+
+    zoneCanvas.addEventListener("click", event => {
+        if (!zoneEditing) {
+            return;
+        }
+
+        const canvasRect = zoneCanvas.getBoundingClientRect();
+        const imageRect = zoneImageRect();
+        const x = event.clientX - canvasRect.left;
+        const y = event.clientY - canvasRect.top;
+
+        if (
+            x < imageRect.x
+            || x > imageRect.x + imageRect.width
+            || y < imageRect.y
+            || y > imageRect.y + imageRect.height
+        ) {
+            setZoneInstruction("Hãy chọn điểm nằm trong khung hình camera.");
+            return;
+        }
+
+        zoneDraft.push({
+            x: Number(((x - imageRect.x) / imageRect.width).toFixed(6)),
+            y: Number(((y - imageRect.y) / imageRect.height).toFixed(6))
+        });
+        setZoneInstruction(
+            `Đã chọn ${zoneDraft.length} điểm${zoneDraft.length < 3 ? ", cần thêm điểm" : ". Có thể hoàn tất"}.`
+        );
+        updateZoneButtons();
+        drawZoneOverlay();
+    });
+
+    document.getElementById("zone_draw_button").addEventListener(
+        "click",
+        startZoneDrawing
+    );
+    document.getElementById("zone_undo_button").addEventListener(
+        "click",
+        undoZonePoint
+    );
+    document.getElementById("zone_finish_button").addEventListener(
+        "click",
+        finishZoneDrawing
+    );
+    document.getElementById("zone_save_button").addEventListener(
+        "click",
+        saveCameraZone
+    );
+    document.getElementById("zone_delete_button").addEventListener(
+        "click",
+        deleteCameraZones
+    );
+    document.getElementById("live_camera_image").addEventListener(
+        "load",
+        resizeZoneCanvas
+    );
+    window.addEventListener("resize", resizeZoneCanvas);
+
+    const notificationChannelMeta = {
+        telegram: {
+            label: "Telegram",
+            placeholder: "Chat ID, ví dụ 123456789"
+        },
+        sms: {
+            label: "SMS",
+            placeholder: "Số quốc tế, ví dụ +84901234567"
+        },
+        zalo: {
+            label: "Zalo OA",
+            placeholder: "Zalo UID của người nhận"
+        }
+    };
+
+    async function loadNotificationSettings(successMessage = "") {
+        if (!selectedCameraId) {
+            return;
+        }
+
+        const status = document.getElementById("notification_status");
+        status.textContent = "Đang tải cấu hình cảnh báo...";
+
+        try {
+            const response = await fetch(
+                `/notifications/subscriptions?camera_id=${encodeURIComponent(selectedCameraId)}`
+            );
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(result.detail || "Không thể tải cấu hình.");
+            }
+
+            renderNotificationSettings(result);
+            status.textContent = successMessage ||
+                `Cấu hình cho ${cameraNames[selectedCameraId] || selectedCameraId}`;
+        } catch (error) {
+            status.textContent = error.message || String(error);
+        }
+    }
+
+    function formatQualityRatio(value) {
+        if (value === null || value === undefined) {
+            return "Chưa đủ dữ liệu";
+        }
+
+        return `${(Number(value) * 100).toFixed(1)}%`;
+    }
+
+    async function loadAIQuality() {
+        const box = document.getElementById("ai_quality_metrics");
+
+        if (!selectedCameraId) {
+            box.innerHTML = "<small>Chưa chọn camera.</small>";
+            return;
+        }
+
+        try {
+            const response = await fetch(
+                withCamera("/analytics/ai-quality?days=30")
+            );
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(result.detail || "Không thể tải hậu kiểm AI.");
+            }
+
+            const summary = result.summary;
+            const statusText = {
+                healthy: "Đạt mục tiêu hậu kiểm",
+                needs_attention: "Cần hiệu chỉnh hoặc tăng tỷ lệ duyệt",
+                insufficient_data: "Chưa đủ mẫu đã duyệt"
+            }[result.status] || result.status;
+            box.innerHTML = `
+              <div class="quality-grid">
+                <div class="quality-metric"><span>Độ chính xác hậu kiểm</span><strong>${formatQualityRatio(summary.precision_proxy)}</strong></div>
+                <div class="quality-metric"><span>Tỷ lệ đã duyệt</span><strong>${formatQualityRatio(summary.review_coverage)}</strong></div>
+                <div class="quality-metric"><span>Báo động nhầm</span><strong>${formatQualityRatio(summary.false_positive_rate)}</strong></div>
+                <div class="quality-metric"><span>Mẫu đã phân loại</span><strong>${Number(summary.labeled)}</strong></div>
+              </div>
+              <div class="quality-note"><b>${escapeHtml(statusText)}</b> · ${escapeHtml(result.note)}</div>
+            `;
+        } catch (error) {
+            box.innerHTML = `<small>Không thể tải chất lượng AI: ${escapeHtml(error)}</small>`;
+        }
+    }
+
+    function renderNotificationSettings(result) {
+        const subscriptions = Object.fromEntries(
+            (result.subscriptions || []).map(item => [item.channel, item])
+        );
+        const container = document.getElementById("notification_channel_list");
+        container.innerHTML = "";
+
+        Object.entries(notificationChannelMeta).forEach(([channel, meta]) => {
+            const subscription = subscriptions[channel] || {};
+            const provider = result.channels?.[channel] || {};
+            const row = document.createElement("div");
+            row.className = "notification-row";
+            row.dataset.channel = channel;
+            row.innerHTML = `
+              <div class="notification-channel">
+                <label><input class="notification-active" type="checkbox"> ${meta.label}</label>
+                <span class="notification-provider-state">${provider.configured ? "Máy chủ đã cấu hình" : "Máy chủ chưa cấu hình"}</span>
+              </div>
+              <label class="field"><span>Người nhận</span><input class="notification-destination" maxlength="128" placeholder="${meta.placeholder}"></label>
+              <label class="field"><span>Gửi từ mức</span><select class="notification-risk"><option value="medium">Trung bình</option><option value="high">Cao</option><option value="critical">Nghiêm trọng</option></select></label>
+              <div class="notification-actions"><button class="notification-save" type="button">Lưu</button><button class="secondary notification-test" type="button">Gửi thử</button></div>
+            `;
+            row.querySelector(".notification-active").checked =
+                Boolean(subscription.is_active);
+            row.querySelector(".notification-active").disabled =
+                !provider.configured;
+            row.querySelector(".notification-destination").value =
+                subscription.destination || "";
+            row.querySelector(".notification-risk").value =
+                subscription.minimum_risk || "high";
+            row.querySelector(".notification-test").disabled =
+                !provider.configured;
+            row.querySelector(".notification-save").addEventListener(
+                "click",
+                () => saveNotificationChannel(row)
+            );
+            row.querySelector(".notification-test").addEventListener(
+                "click",
+                () => testNotificationChannel(row)
+            );
+            container.appendChild(row);
+        });
+
+        const deliveries = document.getElementById("notification_delivery_list");
+        const recent = result.deliveries || [];
+        deliveries.innerHTML = recent.length
+            ? `<div class="muted">Lần gửi gần đây</div>${recent.map(item => `
+                <div class="notification-delivery">
+                  <span>${escapeHtml(notificationChannelMeta[item.channel]?.label || item.channel)} · ${escapeHtml(formatTime(item.created_at))}</span>
+                  <span class="${item.status === "sent" ? "low" : item.status === "failed" ? "high" : "medium"}">${item.status === "sent" ? "Đã gửi" : item.status === "failed" ? "Thất bại" : item.status === "sending" ? "Đang gửi" : item.status === "retrying" ? "Sẽ thử lại" : "Đang chờ"}${item.attempt_count ? ` · lần ${item.attempt_count}` : ""}${item.error ? ` · ${escapeHtml(item.error)}` : ""}</span>
+                </div>
+              `).join("")}`
+            : "<small>Chưa có lần gửi cảnh báo nào.</small>";
+    }
+
+    async function saveNotificationChannel(row) {
+        const status = document.getElementById("notification_status");
+        const payload = {
+            camera_id: selectedCameraId,
+            channel: row.dataset.channel,
+            destination: row.querySelector(".notification-destination").value.trim(),
+            minimum_risk: row.querySelector(".notification-risk").value,
+            is_active: row.querySelector(".notification-active").checked
+        };
+        const response = await fetch("/notifications/subscriptions", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+        const result = await response.json().catch(() => ({}));
+        status.textContent = response.ok
+            ? `Đã lưu kênh ${notificationChannelMeta[payload.channel].label}.`
+            : (result.detail || "Không thể lưu kênh cảnh báo.");
+
+        if (response.ok) {
+            loadNotificationSettings(
+                `Đã lưu kênh ${notificationChannelMeta[payload.channel].label}.`
+            );
+        }
+    }
+
+    async function testNotificationChannel(row) {
+        const button = row.querySelector(".notification-test");
+        const status = document.getElementById("notification_status");
+        const originalText = button.textContent;
+        button.disabled = true;
+        button.textContent = "Đang gửi...";
+
+        try {
+            const response = await fetch("/notifications/test", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    camera_id: selectedCameraId,
+                    channel: row.dataset.channel,
+                    destination: row.querySelector(".notification-destination").value.trim()
+                })
+            });
+            const result = await response.json().catch(() => ({}));
+            status.textContent = response.ok
+                ? "Đã gửi tin nhắn kiểm tra."
+                : (result.detail || "Gửi thử thất bại.");
+        } finally {
+            button.disabled = false;
+            button.textContent = originalText;
+        }
+    }
+
+    document.getElementById("refresh_notifications").addEventListener(
+        "click",
+        loadNotificationSettings
+    );
 
     function withCamera(url) {
         if (!selectedCameraId) {
@@ -1355,12 +2199,23 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
             const response = await fetch("/cameras");
             const data = await response.json();
 
-            if (!response.ok || !data.cameras?.length) {
+            if (!response.ok) {
                 return;
             }
 
             const selector = document.getElementById("camera_selector");
             selector.innerHTML = "";
+
+            if (!data.cameras?.length) {
+                const option = document.createElement("option");
+                option.textContent = "Chưa được cấp camera";
+                selector.appendChild(option);
+                document.getElementById("live_camera_image")
+                    .removeAttribute("src");
+                document.getElementById("camera_badge").textContent =
+                    "Liên hệ admin để được cấp quyền";
+                return;
+            }
 
             data.cameras.forEach(item => {
                 const option = document.createElement("option");
@@ -1378,6 +2233,47 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
         }
     }
 
+    async function updateAlertReview(alertId, reviewStatus) {
+        let note = "";
+
+        if (["resolved", "false_positive"].includes(reviewStatus)) {
+            const enteredNote = window.prompt(
+                reviewStatus === "resolved"
+                    ? "Ghi chú cách đã xử lý (có thể để trống):"
+                    : "Lý do xác định đây là báo động nhầm (có thể để trống):",
+                ""
+            );
+
+            if (enteredNote === null) {
+                return;
+            }
+
+            note = enteredNote.trim();
+        }
+
+        const response = await fetch(`/alerts/${alertId}/review`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                review_status: reviewStatus,
+                note
+            })
+        });
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            window.alert(result.detail || "Không thể cập nhật cảnh báo.");
+            return;
+        }
+
+        await loadLatestAlerts();
+        await loadAIQuality();
+
+        if (currentIdentity?.role === "admin") {
+            loadAuditLogs();
+        }
+    }
+
     function applySelectedCamera() {
         if (!selectedCameraId) {
             return;
@@ -1391,6 +2287,9 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
         cameraBadge.textContent = (
             cameraNames[selectedCameraId] || selectedCameraId
         );
+        loadCameraZones();
+        loadNotificationSettings();
+        loadAIQuality();
         loadState();
         loadRecordingDates();
         loadSnapshotGallery();
@@ -1450,10 +2349,13 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
     }
 
     async function loadState() {
+        if (!selectedCameraId) {
+            return;
+        }
+
         try {
-            const stateUrl = selectedCameraId
-                ? `/cameras/${encodeURIComponent(selectedCameraId)}/state`
-                : "/state";
+            const stateUrl =
+                `/cameras/${encodeURIComponent(selectedCameraId)}/state`;
             const res = await fetch(stateUrl);
             const state = await res.json();
 
@@ -1487,6 +2389,12 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
         dashboardStarted = true;
         loadCameras();
         setInterval(loadState, 3000);
+        setInterval(loadAIQuality, 30000);
+        setInterval(() => {
+            if (currentIdentity?.role === "admin") {
+                loadOperations();
+            }
+        }, 30000);
 
         const socketProtocol =
             window.location.protocol === "https:" ? "wss" : "ws";
@@ -1837,26 +2745,195 @@ document.addEventListener(
 const authOverlay = document.getElementById("auth_overlay");
 const loginForm = document.getElementById("login_form");
 const loginError = document.getElementById("login_error");
+const registrationForm = document.getElementById("registration_form");
+const registrationError = document.getElementById("registration_error");
+const changePasswordForm = document.getElementById("change_password_form");
+const changePasswordError = document.getElementById("change_password_error");
+const showRegistrationButton = document.getElementById("show_registration");
+const showLoginButton = document.getElementById("show_login");
+const registrationCodeGroup = document.getElementById("registration_code_group");
 const logoutButton = document.getElementById("logout_button");
+const firebaseAuthOptions = document.getElementById("firebase_auth_options");
+const googleSignInButton = document.getElementById("google_sign_in");
+const showPhoneAuthButton = document.getElementById("show_phone_auth");
+const cancelPhoneAuthButton = document.getElementById("cancel_phone_auth");
+const phoneAuthPanel = document.getElementById("phone_auth_panel");
+const phoneNumberInput = document.getElementById("phone_number");
+const sendPhoneOtpButton = document.getElementById("send_phone_otp");
+const verifyPhoneOtpButton = document.getElementById("verify_phone_otp");
+const phoneOtpGroup = document.getElementById("phone_otp_group");
+let authConfiguration = {};
+let currentIdentity = null;
+let firebaseAuthClient = null;
+let firebaseAuthModule = null;
+let phoneConfirmationResult = null;
+let recaptchaVerifier = null;
+let firebaseIdentityExchangePromise = null;
+
+function setLoginMessage(message, success = false) {
+    loginError.textContent = message;
+    loginError.classList.toggle("success", success);
+}
+
+function firebaseErrorMessage(error, fallback) {
+    const messages = {
+        "auth/unauthorized-domain": "Domain hiện tại chưa được thêm vào Firebase Authorized domains.",
+        "auth/operation-not-allowed": "Phương thức đăng nhập này chưa được bật trong Firebase Authentication.",
+        "auth/popup-blocked": "Trình duyệt đã chặn cửa sổ Google. Hãy cho phép popup rồi thử lại.",
+        "auth/popup-closed-by-user": "Cửa sổ Google đã đóng trước khi đăng nhập hoàn tất.",
+        "auth/network-request-failed": "Không thể kết nối Firebase. Kiểm tra Internet rồi thử lại.",
+        "auth/invalid-phone-number": "Số điện thoại không hợp lệ.",
+        "auth/invalid-verification-code": "Mã OTP không đúng hoặc đã hết hạn.",
+        "auth/code-expired": "Mã OTP đã hết hạn. Hãy gửi mã mới.",
+        "auth/captcha-check-failed": "Xác minh reCAPTCHA thất bại. Hãy thử gửi lại OTP.",
+        "auth/invalid-app-credential": "Firebase không xác minh được ứng dụng hoặc domain hiện tại.",
+        "auth/too-many-requests": "Đã gửi OTP quá nhiều lần. Hãy chờ rồi thử lại.",
+        "auth/quota-exceeded": "Firebase đã hết hạn mức gửi SMS của project.",
+        "auth/billing-not-enabled": "Project Firebase chưa đủ điều kiện gửi SMS thật. Hãy kiểm tra gói thanh toán."
+    };
+    return messages[error?.code] || error?.message || fallback;
+}
+
+function normalizePhoneNumber(value) {
+    const compact = value.replace(/[\s().-]/g, "");
+
+    if (/^0[0-9]{9}$/.test(compact)) {
+        return `+84${compact.slice(1)}`;
+    }
+
+    if (/^84[0-9]{9}$/.test(compact)) {
+        return `+${compact}`;
+    }
+
+    return /^\+[1-9][0-9]{7,14}$/.test(compact)
+        ? compact
+        : null;
+}
+
+function resetPhoneAuthentication(hidePanel = true) {
+    phoneConfirmationResult = null;
+    phoneOtpGroup.classList.add("hidden");
+    verifyPhoneOtpButton.classList.add("hidden");
+    sendPhoneOtpButton.textContent = "Gửi mã OTP";
+    sendPhoneOtpButton.disabled = false;
+    verifyPhoneOtpButton.disabled = false;
+
+    if (recaptchaVerifier) {
+        recaptchaVerifier.clear();
+        recaptchaVerifier = null;
+    }
+
+    if (hidePanel) {
+        phoneAuthPanel.classList.add("hidden");
+        showPhoneAuthButton.classList.remove("hidden");
+    }
+}
+
+function showPhoneAuthentication() {
+    setLoginMessage("");
+    showPhoneAuthButton.classList.add("hidden");
+    phoneAuthPanel.classList.remove("hidden");
+    phoneNumberInput.focus();
+}
+
+function hideAuthenticationForms() {
+    loginForm.classList.add("hidden");
+    registrationForm.classList.add("hidden");
+    changePasswordForm.classList.add("hidden");
+}
+
+function showLoginForm() {
+    hideAuthenticationForms();
+    loginForm.classList.remove("hidden");
+    loginError.textContent = "";
+}
+
+function showRegistrationForm() {
+    hideAuthenticationForms();
+    registrationForm.classList.remove("hidden");
+    registrationError.textContent = "";
+}
+
+function showChangePasswordForm() {
+    hideAuthenticationForms();
+    changePasswordForm.classList.remove("hidden");
+    changePasswordError.textContent = "";
+    authOverlay.classList.remove("hidden");
+}
+
+function configureAuthenticationForms() {
+    showRegistrationButton.classList.toggle(
+        "hidden",
+        !authConfiguration.registration_enabled
+    );
+    registrationCodeGroup.classList.toggle(
+        "hidden",
+        !authConfiguration.registration_code_required
+    );
+    showLoginButton.classList.toggle(
+        "hidden",
+        authConfiguration.setup_required
+    );
+
+    if (authConfiguration.setup_required) {
+        document.getElementById("registration_title").textContent =
+            "Tạo tài khoản quản trị";
+        document.getElementById("registration_description").textContent =
+            "Đây là lần chạy đầu tiên. Tài khoản này sẽ quản trị hệ thống.";
+        showRegistrationForm();
+    } else {
+        showLoginForm();
+    }
+}
 
 async function checkAuthentication() {
     try {
+        const configResponse = await fetch("/auth/config", {
+            cache: "no-store"
+        });
+
+        if (!configResponse.ok) {
+            throw new Error(`HTTP ${configResponse.status}`);
+        }
+
+        authConfiguration = await configResponse.json();
+        await initializeFirebaseAuthentication();
+
+        if (!authConfiguration.enabled) {
+            currentIdentity = {
+                username: "anonymous",
+                role: "admin",
+                camera_ids: ["*"]
+            };
+            authOverlay.classList.add("hidden");
+            configureRoleInterface(currentIdentity);
+            return true;
+        }
+
         const response = await fetch("/auth/me", {
             cache: "no-store"
         });
 
         if (!response.ok) {
+            configureAuthenticationForms();
             authOverlay.classList.remove("hidden");
             return false;
         }
 
         const identity = await response.json();
-        authOverlay.classList.add("hidden");
+        currentIdentity = identity;
 
         if (identity.auth_enabled) {
             logoutButton.classList.add("visible");
         }
 
+        if (identity.must_change_password) {
+            showChangePasswordForm();
+            return false;
+        }
+
+        authOverlay.classList.add("hidden");
+        configureRoleInterface(identity);
         return true;
     } catch (error) {
         loginError.textContent = "Không thể kết nối máy chủ.";
@@ -1885,6 +2962,619 @@ loginForm.addEventListener("submit", async event => {
 
     window.location.reload();
 });
+
+changePasswordForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    changePasswordError.textContent = "";
+    const formData = new FormData(changePasswordForm);
+
+    if (
+        formData.get("new_password")
+        !== formData.get("confirm_new_password")
+    ) {
+        changePasswordError.textContent = "Mật khẩu mới chưa khớp.";
+        return;
+    }
+
+    const response = await fetch("/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            current_password: formData.get("current_password"),
+            new_password: formData.get("new_password")
+        })
+    });
+
+    if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        changePasswordError.textContent = (
+            result.detail || "Không thể đổi mật khẩu."
+        );
+        return;
+    }
+
+    window.location.reload();
+});
+
+registrationForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    registrationError.textContent = "";
+
+    const formData = new FormData(registrationForm);
+
+    if (formData.get("password") !== formData.get("confirm_password")) {
+        registrationError.textContent = "Mật khẩu nhập lại chưa khớp.";
+        return;
+    }
+
+    const response = await fetch("/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            username: formData.get("username"),
+            password: formData.get("password"),
+            registration_code: formData.get("registration_code") || ""
+        })
+    });
+
+    if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        registrationError.textContent = (
+            result.detail || "Không thể tạo tài khoản."
+        );
+        return;
+    }
+
+    window.location.reload();
+});
+
+showRegistrationButton.addEventListener("click", showRegistrationForm);
+showLoginButton.addEventListener("click", showLoginForm);
+
+async function initializeFirebaseAuthentication() {
+    const firebaseConfig = authConfiguration.firebase;
+
+    if (!firebaseConfig?.enabled || !firebaseConfig.available) {
+        firebaseAuthOptions.classList.add("hidden");
+        return;
+    }
+
+    try {
+        const sdkVersion = /^[0-9.]+$/.test(firebaseConfig.sdk_version)
+            ? firebaseConfig.sdk_version
+            : "12.15.0";
+        const [firebaseAppModule, authModule] = await Promise.all([
+            import(`https://www.gstatic.com/firebasejs/${sdkVersion}/firebase-app.js`),
+            import(`https://www.gstatic.com/firebasejs/${sdkVersion}/firebase-auth.js`)
+        ]);
+        const firebaseApp = firebaseAppModule.initializeApp(
+            firebaseConfig.client
+        );
+        firebaseAuthModule = authModule;
+        firebaseAuthClient = authModule.getAuth(firebaseApp);
+        firebaseAuthClient.useDeviceLanguage();
+        await authModule.setPersistence(
+            firebaseAuthClient,
+            authModule.browserLocalPersistence
+        );
+        firebaseAuthOptions.classList.remove("hidden");
+        authModule.onAuthStateChanged(
+            firebaseAuthClient,
+            firebaseUser => {
+                if (firebaseUser && !firebaseIdentityExchangePromise) {
+                    exchangeFirebaseIdentity(firebaseUser).catch(error => {
+                        setLoginMessage(
+                            `Firebase: ${firebaseErrorMessage(error, "Không thể hoàn tất đăng nhập.")}`
+                        );
+                    });
+                }
+            }
+        );
+        const redirectResult = await authModule.getRedirectResult(
+            firebaseAuthClient
+        );
+
+        if (redirectResult?.user) {
+            await exchangeFirebaseIdentity(redirectResult.user);
+        }
+    } catch (error) {
+        console.error("Không thể khởi tạo Firebase:", error);
+        setLoginMessage(
+            `Firebase: ${firebaseErrorMessage(error, "Không thể khởi tạo đăng nhập.")}`
+        );
+    }
+}
+
+async function exchangeFirebaseIdentity(firebaseUser) {
+    if (firebaseIdentityExchangePromise) {
+        return firebaseIdentityExchangePromise;
+    }
+
+    firebaseIdentityExchangePromise = (async () => {
+        setLoginMessage("Đang hoàn tất đăng nhập...", true);
+        const idToken = await firebaseUser.getIdToken();
+        const response = await fetch("/auth/firebase-session", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id_token: idToken })
+        });
+
+        if (!response.ok) {
+            const result = await response.json().catch(() => ({}));
+            throw new Error(result.detail || "Backend không chấp nhận phiên Firebase.");
+        }
+
+        const sessionResponse = await fetch("/auth/me", {
+            cache: "no-store",
+            credentials: "same-origin"
+        });
+
+        if (!sessionResponse.ok) {
+            throw new Error("Backend chưa tạo được phiên đăng nhập.");
+        }
+
+        try {
+            await firebaseAuthModule.signOut(firebaseAuthClient);
+        } catch (error) {
+            console.warn("Không thể đóng phiên Firebase client:", error);
+        }
+
+        window.location.replace("/dashboard");
+    })();
+
+    try {
+        return await firebaseIdentityExchangePromise;
+    } finally {
+        firebaseIdentityExchangePromise = null;
+    }
+}
+
+googleSignInButton.addEventListener("click", async () => {
+    setLoginMessage("");
+    googleSignInButton.disabled = true;
+    googleSignInButton.textContent = "Đang chuyển tới Google...";
+
+    try {
+        const provider = new firebaseAuthModule.GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: "select_account" });
+        await firebaseAuthModule.signInWithRedirect(
+            firebaseAuthClient,
+            provider
+        );
+    } catch (error) {
+        setLoginMessage(
+            `Google: ${firebaseErrorMessage(error, "Không thể đăng nhập Google.")}`
+        );
+    } finally {
+        googleSignInButton.disabled = false;
+        googleSignInButton.textContent = "Đăng nhập / đăng ký bằng Google";
+    }
+});
+
+showPhoneAuthButton.addEventListener("click", showPhoneAuthentication);
+cancelPhoneAuthButton.addEventListener("click", () => {
+    resetPhoneAuthentication();
+    setLoginMessage("");
+});
+
+sendPhoneOtpButton.addEventListener("click", async () => {
+    setLoginMessage("");
+    const phoneNumber = normalizePhoneNumber(phoneNumberInput.value.trim());
+
+    if (!phoneNumber) {
+        setLoginMessage("Nhập số Việt Nam dạng 0364256550 hoặc số quốc tế dạng +84364256550.");
+        return;
+    }
+
+    phoneNumberInput.value = phoneNumber;
+    sendPhoneOtpButton.disabled = true;
+    sendPhoneOtpButton.textContent = "Đang gửi OTP...";
+
+    try {
+        if (recaptchaVerifier === null) {
+            recaptchaVerifier = new firebaseAuthModule.RecaptchaVerifier(
+                firebaseAuthClient,
+                "recaptcha_container",
+                { size: "invisible" }
+            );
+        }
+
+        phoneConfirmationResult = await firebaseAuthModule.signInWithPhoneNumber(
+            firebaseAuthClient,
+            phoneNumber,
+            recaptchaVerifier
+        );
+        phoneOtpGroup.classList.remove("hidden");
+        verifyPhoneOtpButton.classList.remove("hidden");
+        sendPhoneOtpButton.textContent = "Gửi lại OTP";
+        setLoginMessage(
+            `Đã yêu cầu gửi OTP tới ${phoneNumber}. Nếu dùng số test Firebase, hãy nhập mã test đã cấu hình; Firebase sẽ không gửi SMS.`,
+            true
+        );
+        document.getElementById("phone_otp").focus();
+    } catch (error) {
+        setLoginMessage(
+            `OTP: ${firebaseErrorMessage(error, "Không thể gửi mã OTP.")}`
+        );
+
+        if (recaptchaVerifier && window.grecaptcha) {
+            const widgetId = await recaptchaVerifier.render().catch(() => null);
+
+            if (widgetId !== null) {
+                window.grecaptcha.reset(widgetId);
+            }
+        }
+    } finally {
+        sendPhoneOtpButton.disabled = false;
+
+        if (!phoneConfirmationResult) {
+            sendPhoneOtpButton.textContent = "Gửi mã OTP";
+        }
+    }
+});
+
+verifyPhoneOtpButton.addEventListener("click", async () => {
+    setLoginMessage("");
+    const otp = document.getElementById("phone_otp").value.trim();
+
+    if (!phoneConfirmationResult || !/^[0-9]{6}$/.test(otp)) {
+        setLoginMessage("Nhập mã OTP gồm 6 chữ số.");
+        return;
+    }
+
+    verifyPhoneOtpButton.disabled = true;
+    verifyPhoneOtpButton.textContent = "Đang xác nhận...";
+
+    try {
+        const result = await phoneConfirmationResult.confirm(otp);
+        await exchangeFirebaseIdentity(result.user);
+    } catch (error) {
+        setLoginMessage(
+            `OTP: ${firebaseErrorMessage(error, "Không thể xác nhận mã OTP.")}`
+        );
+    } finally {
+        verifyPhoneOtpButton.disabled = false;
+        verifyPhoneOtpButton.textContent = "Xác nhận OTP";
+    }
+});
+
+async function loadOperations() {
+    const container = document.getElementById("operations_metrics");
+
+    try {
+        const response = await fetch("/admin/operations", {
+            cache: "no-store"
+        });
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.detail || "Không thể tải vận hành.");
+        }
+
+        const cameras = result.cameras;
+        const deliveries = result.notifications.deliveries;
+        const database = result.database;
+        container.innerHTML = `
+          <div class="operation-metric"><span>Camera hoạt động</span><strong>${Number(cameras.running_count)}/${Number(cameras.camera_count)}</strong></div>
+          <div class="operation-metric"><span>Hàng đợi cảnh báo</span><strong>${Number(deliveries.queued)}</strong></div>
+          <div class="operation-metric"><span>Database</span><strong class="${database.healthy ? "low" : "high"}">${database.healthy ? `${Number(database.latency_ms).toFixed(1)} ms` : "Lỗi"}</strong></div>
+          <div class="operation-metric"><span>Model AI</span><strong>${escapeHtml(result.model.version || result.model.name)}</strong></div>
+        `;
+    } catch (error) {
+        container.innerHTML = `<small>Không thể tải vận hành: ${escapeHtml(error)}</small>`;
+    }
+}
+
+async function loadDataRetention() {
+    const status = document.getElementById("retention_status");
+
+    try {
+        const response = await fetch("/admin/data-retention", {
+            cache: "no-store"
+        });
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.detail || "Không thể kiểm tra retention.");
+        }
+
+        status.textContent = (
+            `${Number(result.totals.eligible_records)} bản ghi và `
+            + `${Number(result.totals.eligible_files)} ảnh đã hết hạn.`
+        );
+    } catch (error) {
+        status.textContent = `Không thể kiểm tra retention: ${error}`;
+    }
+}
+
+async function runDataRetention() {
+    if (!window.confirm(
+        "Xóa vĩnh viễn bản ghi database và ảnh snapshot đã quá thời hạn lưu?"
+    )) {
+        return;
+    }
+
+    const button = document.getElementById("run_retention");
+    button.disabled = true;
+    button.textContent = "Đang dọn dữ liệu...";
+
+    try {
+        const response = await fetch("/admin/data-retention/run", {
+            method: "POST"
+        });
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.detail || "Không thể dọn dữ liệu.");
+        }
+
+        await Promise.all([
+            loadDataRetention(),
+            loadOperations(),
+            loadAuditLogs()
+        ]);
+    } catch (error) {
+        window.alert(`Dọn dữ liệu thất bại: ${error}`);
+    } finally {
+        button.disabled = false;
+        button.textContent = "Xóa dữ liệu hết hạn";
+    }
+}
+
+function configureRoleInterface(identity) {
+    const isAdmin = identity.role === "admin";
+    const canOperate = ["admin", "operator"].includes(identity.role);
+    document.getElementById("restart_camera_button").style.display =
+        isAdmin ? "" : "none";
+    document.getElementById("save_report_button").style.display =
+        canOperate ? "" : "none";
+    document.getElementById("clear_memory_button").style.display =
+        "";
+    document.getElementById("admin_nav").classList.toggle(
+        "visible",
+        isAdmin
+    );
+    document.getElementById("user-management").classList.toggle(
+        "visible",
+        isAdmin
+    );
+    updateZoneButtons();
+
+    if (isAdmin) {
+        loadOperations();
+        loadDataRetention();
+        loadAdminUsers();
+        loadAuditLogs();
+    }
+}
+
+document.getElementById("refresh_ai_quality").addEventListener(
+    "click",
+    loadAIQuality
+);
+document.getElementById("refresh_operations").addEventListener(
+    "click",
+    loadOperations
+);
+document.getElementById("run_retention").addEventListener(
+    "click",
+    runDataRetention
+);
+
+async function loadAuditLogs() {
+    const container = document.getElementById("admin_audit_list");
+    container.innerHTML = "<small>Đang tải nhật ký...</small>";
+
+    try {
+        const response = await fetch("/admin/audit-logs?limit=50");
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.detail || "Không thể tải nhật ký.");
+        }
+
+        container.innerHTML = "";
+
+        if (!result.logs.length) {
+            container.innerHTML = "<small>Chưa có thao tác quản trị.</small>";
+            return;
+        }
+
+        result.logs.forEach(item => {
+            const row = document.createElement("div");
+            row.className = "admin-audit-item";
+            const details = Object.entries(item.details || {})
+                .map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(", ") : value}`)
+                .join(" · ");
+            row.innerHTML = `
+              <strong>${escapeHtml(item.actor_username)}</strong>
+              · ${escapeHtml(auditActionLabel(item.action))}
+              · ${escapeHtml(item.target_type)}${item.target_id ? ` #${escapeHtml(item.target_id)}` : ""}
+              ${item.camera_id ? ` · ${escapeHtml(item.camera_id)}` : ""}
+              <br><small>${escapeHtml(formatTime(item.created_at))}${details ? ` · ${escapeHtml(details)}` : ""}</small>
+            `;
+            container.appendChild(row);
+        });
+    } catch (error) {
+        container.innerHTML = `<small>${escapeHtml(error.message || error)}</small>`;
+    }
+}
+
+async function loadAdminUsers() {
+    const status = document.getElementById("admin_user_status");
+    status.textContent = "Đang tải người dùng...";
+
+    try {
+        const [usersResponse, camerasResponse] = await Promise.all([
+            fetch("/admin/users"),
+            fetch("/cameras")
+        ]);
+
+        if (!usersResponse.ok || !camerasResponse.ok) {
+            throw new Error("Không đủ quyền tải dữ liệu quản trị.");
+        }
+
+        const users = (await usersResponse.json()).users;
+        const cameras = (await camerasResponse.json()).cameras;
+        renderAdminCreateCameras(cameras);
+        renderAdminUsers(users, cameras);
+        status.textContent = `${users.length} tài khoản`;
+    } catch (error) {
+        status.textContent = error.message;
+    }
+}
+
+function renderAdminCreateCameras(cameras) {
+    const container = document.getElementById("admin_create_cameras");
+    container.innerHTML = cameras.map(camera => `
+        <label>
+          <input type="checkbox" value="${escapeHtml(camera.camera_id)}">
+          ${escapeHtml(camera.camera?.name || camera.camera_id)}
+        </label>
+    `).join("") || "Chưa có camera";
+}
+
+function renderAdminUsers(users, cameras) {
+    const container = document.getElementById("admin_user_list");
+    container.innerHTML = "";
+
+    users.forEach(user => {
+        const row = document.createElement("div");
+        row.className = "admin-user-row";
+        row.dataset.userId = user.user_id;
+        const provider = user.auth_provider || "password";
+        const contact = user.email || user.phone_number || "Không có liên hệ";
+        const cameraOptions = cameras.map(camera => {
+            const checked = (
+                user.camera_ids.includes("*")
+                || user.camera_ids.includes(camera.camera_id)
+            ) ? "checked" : "";
+            return `<label><input type="checkbox" value="${escapeHtml(camera.camera_id)}" ${checked}>${escapeHtml(camera.camera?.name || camera.camera_id)}</label>`;
+        }).join("");
+        row.innerHTML = `
+          <div><strong>${escapeHtml(user.username)}</strong><div class="admin-user-meta">${escapeHtml(contact)} · ${escapeHtml(provider)}</div></div>
+          <select class="user-role" aria-label="Quyền của ${escapeHtml(user.username)}">
+            <option value="admin" ${user.role === "admin" ? "selected" : ""}>Admin</option>
+            <option value="operator" ${user.role === "operator" ? "selected" : ""}>Operator</option>
+            <option value="viewer" ${user.role === "viewer" ? "selected" : ""}>Viewer</option>
+          </select>
+          <div class="camera-access-options">${cameraOptions || "Chưa có camera"}</div>
+          <div class="admin-user-actions">
+            <label><input class="user-active" type="checkbox" ${user.is_active ? "checked" : ""}> Hoạt động</label>
+            <button class="secondary save-user" type="button">Lưu quyền</button>
+            ${provider === "password" ? `
+              <input class="user-reset-password" type="password" autocomplete="new-password" minlength="10" maxlength="128" placeholder="Mật khẩu tạm mới">
+              <button class="secondary reset-user-password" type="button">Đặt lại mật khẩu</button>
+            ` : ""}
+          </div>
+        `;
+        row.querySelector(".save-user").addEventListener(
+            "click",
+            () => saveAdminUser(row)
+        );
+        row.querySelector(".reset-user-password")?.addEventListener(
+            "click",
+            () => resetAdminUserPassword(row)
+        );
+        container.appendChild(row);
+    });
+}
+
+async function resetAdminUserPassword(row) {
+    const temporaryPassword = row.querySelector(
+        ".user-reset-password"
+    )?.value || "";
+
+    if (temporaryPassword.length < 10) {
+        document.getElementById("admin_user_status").textContent =
+            "Mật khẩu tạm phải có ít nhất 10 ký tự.";
+        return;
+    }
+
+    const response = await fetch(
+        `/admin/users/${row.dataset.userId}/reset-password`,
+        {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ temporary_password: temporaryPassword })
+        }
+    );
+    const result = await response.json().catch(() => ({}));
+    document.getElementById("admin_user_status").textContent = response.ok
+        ? `Đã đặt lại mật khẩu cho ${result.user.username}. Tài khoản sẽ phải đổi mật khẩu khi đăng nhập.`
+        : (result.detail || "Không thể đặt lại mật khẩu.");
+
+    if (response.ok) {
+        row.querySelector(".user-reset-password").value = "";
+        loadAuditLogs();
+    }
+}
+
+document.getElementById("admin_create_user").addEventListener(
+    "submit",
+    async event => {
+        event.preventDefault();
+        const cameraIds = Array.from(
+            document.querySelectorAll("#admin_create_cameras input:checked")
+        ).map(input => input.value);
+        const response = await fetch("/admin/users", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                username: document.getElementById("admin_new_username").value,
+                temporary_password: document.getElementById("admin_new_password").value,
+                role: document.getElementById("admin_new_role").value,
+                camera_ids: cameraIds
+            })
+        });
+        const result = await response.json().catch(() => ({}));
+        document.getElementById("admin_user_status").textContent = response.ok
+            ? `Đã tạo ${result.user.username}. Người dùng phải đổi mật khẩu ở lần đăng nhập đầu tiên.`
+            : (result.detail || "Không thể tạo tài khoản.");
+
+        if (response.ok) {
+            event.target.reset();
+            loadAdminUsers();
+            loadAuditLogs();
+        }
+    }
+);
+
+async function saveAdminUser(row) {
+    const userId = row.dataset.userId;
+    const cameraIds = Array.from(
+        row.querySelectorAll(".camera-access-options input:checked")
+    ).map(input => input.value);
+    const response = await fetch(`/admin/users/${userId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            role: row.querySelector(".user-role").value,
+            is_active: row.querySelector(".user-active").checked,
+            camera_ids: cameraIds
+        })
+    });
+    const result = await response.json().catch(() => ({}));
+    document.getElementById("admin_user_status").textContent = response.ok
+        ? `Đã cập nhật ${result.user.username}`
+        : (result.detail || "Không thể cập nhật user.");
+
+    if (response.ok) {
+        loadAdminUsers();
+        loadAuditLogs();
+    }
+}
+
+document.getElementById("refresh_users").addEventListener(
+    "click",
+    loadAdminUsers
+);
+
+document.getElementById("refresh_audit").addEventListener(
+    "click",
+    loadAuditLogs
+);
 
 logoutButton.addEventListener("click", async () => {
     await fetch("/auth/logout", { method: "POST" });

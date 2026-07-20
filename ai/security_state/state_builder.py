@@ -42,7 +42,26 @@ class StateBuilder:
                     else "none"
                 ),
                 "in_restricted_zone": state.in_restricted_zone,
-                "is_loitering": state.is_loitering
+                "is_loitering": state.is_loitering,
+                "action": getattr(state, "action", "normal"),
+                "action_confidence": round(
+                    getattr(state, "action_confidence", 0.0),
+                    2
+                ),
+                "action_duration": round(
+                    getattr(state, "action_duration", 0.0),
+                    1
+                ),
+                "pose_available": getattr(
+                    state,
+                    "pose_available",
+                    False
+                ),
+                "action_evidence": getattr(
+                    state,
+                    "action_evidence",
+                    {}
+                )
             })
 
         event_items = [
@@ -108,14 +127,29 @@ class StateBuilder:
             "high_risk": sum(
                 1
                 for item in risk_states
-                if item.risk_level.value == "high"
+                if item.risk_level.value in {"high", "critical"}
+            ),
+            "critical_risk": sum(
+                1
+                for item in risk_states
+                if item.risk_level.value == "critical"
             ),
             "medium_risk": sum(
                 1
                 for item in risk_states
                 if item.risk_level.value == "medium"
             ),
-            "alerts_in_frame": len(alerts)
+            "alerts_in_frame": len(alerts),
+            "falls": sum(
+                1
+                for item in behavior_states
+                if getattr(item, "action", "normal") == "fall_detected"
+            ),
+            "lying_people": sum(
+                1
+                for item in behavior_states
+                if getattr(item, "action", "normal") == "lying_still"
+            )
         }
 
         officer = {

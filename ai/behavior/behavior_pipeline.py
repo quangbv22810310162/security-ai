@@ -5,12 +5,22 @@ from behavior.analyzers.loitering_analyzer import LoiteringAnalyzer
 
 class BehaviorPipeline:
 
-    def __init__(self):
+    def __init__(
+        self,
+        camera_id=None,
+        zone_provider=None,
+        thresholds=None
+    ):
         self.analyzers = [
-            MotionAnalyzer(),
-            ZoneAnalyzer(),
-            LoiteringAnalyzer()
+            MotionAnalyzer(thresholds),
+            ZoneAnalyzer(camera_id, zone_provider),
+            LoiteringAnalyzer(thresholds)
         ]
+
+    def set_frame_shape(self, frame_shape):
+        for analyzer in self.analyzers:
+            if hasattr(analyzer, "set_frame_shape"):
+                analyzer.set_frame_shape(frame_shape)
 
     def analyze(self, behavior_state, tracked_object):
         results = {}

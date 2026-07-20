@@ -12,6 +12,10 @@ from tracking.tracking_service import TrackingService
 from object_manager.object_manager import ObjectManager
 
 from behavior.behavior_service import BehaviorService
+from action_recognition.action_recognition_service import (
+    ActionRecognitionService
+)
+from action_recognition.pose_estimator import PoseEstimator
 
 from events.event_service import EventService
 from events.event_logger import EventLogger
@@ -35,16 +39,33 @@ from timeline.timeline_engine import TimelineEngine
 
 class SecurityAIApp:
 
-    def __init__(self, camera=None):
+    def __init__(
+        self,
+        camera=None,
+        camera_id=None,
+        zone_provider=None,
+        camera_config=None
+    ):
         self.camera = camera or Camera()
 
         self.detector = Detector()
-        self.inference = Inference(self.detector)
+        self.inference = Inference(
+            self.detector,
+            confidence=getattr(camera_config, "confidence", None)
+        )
 
         self.tracking_service = TrackingService()
         self.object_manager = ObjectManager()
 
-        self.behavior_service = BehaviorService()
+        self.behavior_service = BehaviorService(
+            camera_id,
+            zone_provider,
+            camera_config
+        )
+        self.pose_estimator = PoseEstimator()
+        self.action_recognition_service = ActionRecognitionService(
+            camera_config
+        )
 
         self.event_service = EventService()
         self.event_logger = EventLogger()
@@ -69,7 +90,7 @@ class SecurityAIApp:
         self.last_snapshot_time = 0.0
         self.snapshot_cooldown = 10
 
-        self.visualizer = Visualizer()
+        self.visualizer = Visualizer(camera_id, zone_provider)
 
     def run(self):
         print("=" * 60)
@@ -94,7 +115,18 @@ class SecurityAIApp:
             )
 
             behavior_states = self.behavior_service.process(
+                tracked_objects,
+                frame.shape
+            )
+
+            pose_observations = self.pose_estimator.estimate(
+                frame,
                 tracked_objects
+            )
+            behavior_states = self.action_recognition_service.process(
+                behavior_states,
+                pose_observations,
+                frame.shape
             )
 
             events = self.event_service.process(
@@ -125,7 +157,8 @@ class SecurityAIApp:
                 frame,
                 tracked_detections,
                 behavior_states,
-                risk_states
+                risk_states,
+                pose_observations
             )
 
             self._save_high_risk_snapshot(
@@ -153,7 +186,7 @@ class SecurityAIApp:
         high_risk_items = [
             risk
             for risk in risk_states
-            if risk.risk_level.value == "high"
+            if risk.risk_level.value in {"high", "critical"}
         ]
 
         if not high_risk_items:
@@ -167,7 +200,10 @@ class SecurityAIApp:
         ):
             return None
 
-        highest_risk = high_risk_items[0]
+        highest_risk = max(
+            high_risk_items,
+            key=lambda item: getattr(item, "score", 0.0)
+        )
 
         snapshot_path = self.snapshot_service.save(
             frame=frame,

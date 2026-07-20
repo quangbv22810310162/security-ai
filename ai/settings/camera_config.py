@@ -14,6 +14,127 @@ class CameraConfig:
     camera_id: str
     name: str
     source: str | int
+    confidence: float
+    running_speed_threshold: float
+    standing_speed_threshold: float
+    standing_duration_seconds: float
+    loitering_seconds: float
+    fall_aspect_ratio_threshold: float
+    fall_torso_angle_threshold: float
+    fall_vertical_speed_threshold: float
+    fall_confirmation_seconds: float
+    fall_drop_window_seconds: float
+    fall_alert_hold_seconds: float
+    lying_duration_seconds: float
+    lying_max_speed_threshold: float
+
+
+def _number(item, key, default, minimum, maximum=None):
+    value = item.get(key, default)
+
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{key} must be a number.")
+
+    if value < minimum or (maximum is not None and value > maximum):
+        range_text = (
+            f"between {minimum} and {maximum}"
+            if maximum is not None
+            else f"at least {minimum}"
+        )
+        raise ValueError(f"{key} must be {range_text}.")
+
+    return value
+
+
+def _camera_config(camera_id, name, source, item=None):
+    item = item or {}
+    return CameraConfig(
+        camera_id=camera_id,
+        name=name,
+        source=source,
+        confidence=_number(
+            item,
+            "confidence",
+            AppSettings.CONFIDENCE,
+            0.01,
+            1.0
+        ),
+        running_speed_threshold=_number(
+            item,
+            "running_speed_threshold",
+            AppSettings.RUNNING_SPEED_THRESHOLD,
+            0
+        ),
+        standing_speed_threshold=_number(
+            item,
+            "standing_speed_threshold",
+            AppSettings.STANDING_SPEED_THRESHOLD,
+            0
+        ),
+        standing_duration_seconds=_number(
+            item,
+            "standing_duration_seconds",
+            AppSettings.STANDING_DURATION_SECONDS,
+            0
+        ),
+        loitering_seconds=_number(
+            item,
+            "loitering_seconds",
+            AppSettings.LOITERING_SECONDS,
+            0
+        ),
+        fall_aspect_ratio_threshold=_number(
+            item,
+            "fall_aspect_ratio_threshold",
+            AppSettings.FALL_ASPECT_RATIO_THRESHOLD,
+            0.1
+        ),
+        fall_torso_angle_threshold=_number(
+            item,
+            "fall_torso_angle_threshold",
+            AppSettings.FALL_TORSO_ANGLE_THRESHOLD,
+            0,
+            90
+        ),
+        fall_vertical_speed_threshold=_number(
+            item,
+            "fall_vertical_speed_threshold",
+            AppSettings.FALL_VERTICAL_SPEED_THRESHOLD,
+            0
+        ),
+        fall_confirmation_seconds=_number(
+            item,
+            "fall_confirmation_seconds",
+            AppSettings.FALL_CONFIRMATION_SECONDS,
+            0
+        ),
+        fall_drop_window_seconds=_number(
+            item,
+            "fall_drop_window_seconds",
+            AppSettings.FALL_DROP_WINDOW_SECONDS,
+            0.1
+        ),
+        fall_alert_hold_seconds=_number(
+            item,
+            "fall_alert_hold_seconds",
+            AppSettings.FALL_ALERT_HOLD_SECONDS,
+            0
+        ),
+        lying_duration_seconds=_number(
+            item,
+            "lying_duration_seconds",
+            AppSettings.LYING_DURATION_SECONDS,
+            0.1
+        ),
+        lying_max_speed_threshold=_number(
+            item,
+            "lying_max_speed_threshold",
+            AppSettings.LYING_MAX_SPEED_THRESHOLD,
+            0
+        )
+    )
 
 
 def load_camera_configs():
@@ -21,10 +142,10 @@ def load_camera_configs():
 
     if not raw_configs:
         return [
-            CameraConfig(
-                camera_id=os.getenv("CAMERA_ID", "camera-01"),
-                name=AppSettings.CAMERA_NAME,
-                source=AppSettings.CAMERA_SOURCE
+            _camera_config(
+                os.getenv("CAMERA_ID", "camera-01"),
+                AppSettings.CAMERA_NAME,
+                AppSettings.CAMERA_SOURCE
             )
         ]
 
@@ -59,10 +180,11 @@ def load_camera_configs():
 
         camera_ids.add(camera_id)
         configs.append(
-            CameraConfig(
-                camera_id=camera_id,
-                name=name or camera_id,
-                source=source
+            _camera_config(
+                camera_id,
+                name or camera_id,
+                source,
+                item
             )
         )
 

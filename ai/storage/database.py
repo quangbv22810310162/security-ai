@@ -1,17 +1,21 @@
 import threading
 
 from sqlalchemy import (
+    Boolean,
     Column,
     Float,
+    ForeignKey,
     Integer,
     MetaData,
     String,
     Table,
     Text,
+    UniqueConstraint,
     create_engine,
     inspect,
     text
 )
+from sqlalchemy.pool import StaticPool
 
 from settings.app_settings import AppSettings
 
@@ -29,7 +33,17 @@ alerts_table = Table(
     Column("score", Float),
     Column("reason", Text),
     Column("timestamp", Float),
-    Column("status", String(32), nullable=False, default="created")
+    Column("status", String(32), nullable=False, default="created"),
+    Column(
+        "review_status",
+        String(32),
+        nullable=False,
+        default="new"
+    ),
+    Column("reviewed_by_user_id", Integer),
+    Column("reviewed_by_username", String(64)),
+    Column("reviewed_at", Float),
+    Column("review_note", Text)
 )
 
 incident_reports_table = Table(
@@ -44,6 +58,114 @@ incident_reports_table = Table(
     Column("report_json", Text)
 )
 
+users_table = Table(
+    "users",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("username", String(64), nullable=False, unique=True),
+    Column("password_hash", Text, nullable=False),
+    Column("email", String(320), unique=True),
+    Column("phone_number", String(32), unique=True),
+    Column("firebase_uid", String(128), unique=True),
+    Column("auth_provider", String(32), nullable=False, default="password"),
+    Column("role", String(32), nullable=False, default="viewer"),
+    Column("is_active", Boolean, nullable=False, default=True),
+    Column(
+        "must_change_password",
+        Boolean,
+        nullable=False,
+        default=False
+    ),
+    Column(
+        "session_version",
+        Integer,
+        nullable=False,
+        default=0
+    ),
+    Column("created_at", Float, nullable=False)
+)
+
+user_camera_access_table = Table(
+    "user_camera_access",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column(
+        "user_id",
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False
+    ),
+    Column("camera_id", String(64), nullable=False),
+    UniqueConstraint("user_id", "camera_id")
+)
+
+audit_logs_table = Table(
+    "audit_logs",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("actor_user_id", Integer, nullable=False),
+    Column("actor_username", String(64), nullable=False),
+    Column("action", String(64), nullable=False),
+    Column("target_type", String(64), nullable=False),
+    Column("target_id", String(128)),
+    Column("camera_id", String(64)),
+    Column("details_json", Text, nullable=False, default="{}"),
+    Column("created_at", Float, nullable=False)
+)
+
+camera_zones_table = Table(
+    "camera_zones",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("camera_id", String(64), nullable=False),
+    Column("name", String(64), nullable=False),
+    Column("points_json", Text, nullable=False),
+    Column("is_active", Boolean, nullable=False, default=True),
+    Column("created_by_user_id", Integer),
+    Column("created_by_username", String(64)),
+    Column("updated_at", Float, nullable=False)
+)
+
+notification_subscriptions_table = Table(
+    "notification_subscriptions",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column(
+        "user_id",
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False
+    ),
+    Column("camera_id", String(64), nullable=False),
+    Column("channel", String(32), nullable=False),
+    Column("destination", String(128), nullable=False),
+    Column("minimum_risk", String(32), nullable=False, default="high"),
+    Column("is_active", Boolean, nullable=False, default=False),
+    Column("created_at", Float, nullable=False),
+    Column("updated_at", Float, nullable=False),
+    UniqueConstraint("user_id", "camera_id", "channel")
+)
+
+notification_deliveries_table = Table(
+    "notification_deliveries",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("alert_id", Integer),
+    Column("subscription_id", Integer),
+    Column("user_id", Integer, nullable=False),
+    Column("camera_id", String(64), nullable=False),
+    Column("channel", String(32), nullable=False),
+    Column("destination", String(128), nullable=False),
+    Column("message", Text, nullable=False),
+    Column("status", String(32), nullable=False, default="pending"),
+    Column("error", Text),
+    Column("attempt_count", Integer, nullable=False, default=0),
+    Column("next_attempt_at", Float),
+    Column("last_attempt_at", Float),
+    Column("created_at", Float, nullable=False),
+    Column("sent_at", Float)
+)
+
 
 class Database:
     engines = {}
@@ -55,15 +177,19 @@ class Database:
 
         with self.initialization_lock:
             if self.url not in self.engines:
-                connect_args = (
-                    {"check_same_thread": False}
-                    if self.url.startswith("sqlite")
-                    else {}
-                )
+                engine_options = {"pool_pre_ping": True}
+
+                if self.url.startswith("sqlite"):
+                    engine_options["connect_args"] = {
+                        "check_same_thread": False
+                    }
+
+                if self.url == "sqlite:///:memory:":
+                    engine_options["poolclass"] = StaticPool
+
                 self.engines[self.url] = create_engine(
                     self.url,
-                    connect_args=connect_args,
-                    pool_pre_ping=True
+                    **engine_options
                 )
 
             self.engine = self.engines[self.url]
@@ -75,6 +201,14 @@ class Database:
 
         self.alerts = alerts_table
         self.incident_reports = incident_reports_table
+        self.users = users_table
+        self.user_camera_access = user_camera_access_table
+        self.audit_logs = audit_logs_table
+        self.camera_zones = camera_zones_table
+        self.notification_subscriptions = (
+            notification_subscriptions_table
+        )
+        self.notification_deliveries = notification_deliveries_table
 
     def _migrate_existing_tables(self):
         inspector = inspect(self.engine)
@@ -102,6 +236,27 @@ class Database:
                         )
                     )
 
+                additions = {
+                    "review_status": (
+                        "VARCHAR(32) DEFAULT 'new'"
+                    ),
+                    "reviewed_by_user_id": "INTEGER",
+                    "reviewed_by_username": "VARCHAR(64)",
+                    "reviewed_at": "FLOAT",
+                    "review_note": "TEXT"
+                }
+
+                for column_name, column_type in additions.items():
+                    if column_name in alert_columns:
+                        continue
+
+                    connection.execute(
+                        text(
+                            "ALTER TABLE alerts ADD COLUMN "
+                            f"{column_name} {column_type}"
+                        )
+                    )
+
         inspector = inspect(self.engine)
 
         if inspector.has_table("incident_reports"):
@@ -118,6 +273,76 @@ class Database:
                         text(
                             "ALTER TABLE incident_reports ADD COLUMN "
                             "camera_id VARCHAR(64) DEFAULT 'camera-01'"
+                        )
+                    )
+
+        inspector = inspect(self.engine)
+
+        if inspector.has_table("users"):
+            user_columns = {
+                column["name"]
+                for column in inspector.get_columns("users")
+            }
+            additions = {
+                "email": "VARCHAR(320)",
+                "phone_number": "VARCHAR(32)",
+                "firebase_uid": "VARCHAR(128)",
+                "auth_provider": (
+                    "VARCHAR(32) DEFAULT 'password'"
+                ),
+                "must_change_password": "BOOLEAN DEFAULT false",
+                "session_version": "INTEGER DEFAULT 0"
+            }
+
+            with self.engine.begin() as connection:
+                for column_name, column_type in additions.items():
+                    if column_name in user_columns:
+                        continue
+
+                    connection.execute(
+                        text(
+                            "ALTER TABLE users ADD COLUMN "
+                            f"{column_name} {column_type}"
+                        )
+                    )
+
+        inspector = inspect(self.engine)
+
+        if inspector.has_table("notification_deliveries"):
+            delivery_columns = {
+                column["name"]
+                for column in inspector.get_columns(
+                    "notification_deliveries"
+                )
+            }
+            additions = {
+                "message": "TEXT DEFAULT ''",
+                "attempt_count": "INTEGER DEFAULT 0",
+                "next_attempt_at": "FLOAT",
+                "last_attempt_at": "FLOAT"
+            }
+            message_was_added = "message" not in delivery_columns
+
+            with self.engine.begin() as connection:
+                for column_name, column_type in additions.items():
+                    if column_name in delivery_columns:
+                        continue
+
+                    connection.execute(
+                        text(
+                            "ALTER TABLE notification_deliveries "
+                            f"ADD COLUMN {column_name} {column_type}"
+                        )
+                    )
+
+                if message_was_added:
+                    connection.execute(
+                        text(
+                            "UPDATE notification_deliveries "
+                            "SET status = 'failed', "
+                            "error = 'Legacy delivery has no message body' "
+                            "WHERE status IN "
+                            "('pending', 'retrying', 'sending')"
                         )
                     )
 

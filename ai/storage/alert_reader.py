@@ -19,7 +19,11 @@ class AlertReader:
             table.c.reason,
             table.c.timestamp,
             table.c.status,
-            table.c.camera_id
+            table.c.camera_id,
+            table.c.review_status,
+            table.c.reviewed_by_username,
+            table.c.reviewed_at,
+            table.c.review_note
         )
 
         if camera_id:
@@ -43,3 +47,35 @@ class AlertReader:
 
         with self.database.engine.connect() as connection:
             return connection.execute(statement).scalar_one()
+
+    def quality_counts(self, camera_id=None, since=None):
+        table = self.database.alerts
+        statement = select(
+            table.c.camera_id,
+            table.c.risk_level,
+            table.c.review_status,
+            func.count().label("count")
+        )
+
+        if camera_id:
+            statement = statement.where(
+                table.c.camera_id == camera_id
+            )
+
+        if since is not None:
+            statement = statement.where(table.c.timestamp >= since)
+
+        statement = statement.group_by(
+            table.c.camera_id,
+            table.c.risk_level,
+            table.c.review_status
+        ).order_by(
+            table.c.camera_id,
+            table.c.risk_level,
+            table.c.review_status
+        )
+
+        with self.database.engine.connect() as connection:
+            rows = connection.execute(statement).mappings().all()
+
+        return [dict(row) for row in rows]

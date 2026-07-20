@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import List, Tuple
 
 from objects.object_type import ObjectType
@@ -28,3 +28,14 @@ class BehaviorState:
     in_restricted_zone: bool
 
     status: str
+    bbox: Tuple[float, float, float, float] = (
+        0.0,
+        0.0,
+        0.0,
+        0.0
+    )
+    action: str = "normal"
+    action_confidence: float = 0.0
+    action_duration: float = 0.0
+    pose_available: bool = False
+    action_evidence: dict = field(default_factory=dict)

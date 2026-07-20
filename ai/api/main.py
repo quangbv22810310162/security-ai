@@ -1,14 +1,20 @@
 import asyncio
+import ipaddress
+import secrets
 import sys
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
+
+import httpx
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from fastapi import (
     FastAPI,
     HTTPException,
+    Query,
     Request,
     Response,
     WebSocket,
@@ -19,7 +25,7 @@ from fastapi.responses import (
     JSONResponse,
     StreamingResponse
 )
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from api.camera_registry import CameraRegistry
 from api.camera_assets import create_camera_assets_router
@@ -33,6 +39,15 @@ from reports.report_repository import ReportRepository
 from reports.report_exporter import ReportExporter
 
 from storage.alert_reader import AlertReader
+from storage.alert_repository import AlertRepository
+from audit.audit_repository import AuditRepository
+from notifications.notification_service import NotificationService
+from notifications.providers import NotificationProviderError
+from observability.ai_quality_service import AIQualityService
+from observability.operations_service import OperationsService
+from observability.prometheus_metrics import PrometheusMetrics
+from privacy.data_retention_service import DataRetentionService
+from zones.zone_store import ZoneStore
 
 from assistant.assistant_context import AssistantContext
 from assistant.investigation_assistant import InvestigationAssistant
@@ -44,7 +59,17 @@ from assistant.timeline_narrator import TimelineNarrator
 from assistant.daily_report_service import DailyReportService
 from assistant.daily_report_exporter import DailyReportExporter
 from assistant.llm.llm_mode import LLMMode
-from auth.auth_service import AuthService
+from auth.auth_service import AuthService, RegistrationError
+from auth.firebase_auth_service import (
+    FirebaseAuthenticationError,
+    FirebaseAuthService
+)
+from auth.firebase_auth_proxy import (
+    REQUEST_HEADERS as FIREBASE_PROXY_REQUEST_HEADERS,
+    RESPONSE_EXCLUDED_HEADERS as FIREBASE_PROXY_RESPONSE_EXCLUDED_HEADERS,
+    response_header as firebase_proxy_response_header
+)
+from settings.app_settings import AppSettings
 
 
 SNAPSHOT_DIR = (
@@ -59,23 +84,51 @@ RECORDINGS_DIR = (
 
 event_bus = EventBus()
 ws_manager = WebSocketManager()
-camera_registry = CameraRegistry(event_bus)
+zone_store = ZoneStore()
+notification_service = NotificationService()
+camera_registry = CameraRegistry(
+    event_bus,
+    zone_provider=zone_store,
+    notification_service=notification_service
+)
 video_stream = camera_registry.default_stream
 
 
 @asynccontextmanager
 async def lifespan(application):
+    application.state.firebase_auth_proxy_client = httpx.AsyncClient(
+        follow_redirects=False,
+        timeout=20.0
+    )
+    notification_service.start()
     camera_registry.start(asyncio.get_running_loop())
 
     try:
         yield
     finally:
         camera_registry.stop()
+        notification_service.stop()
+        await application.state.firebase_auth_proxy_client.aclose()
 
 
 app = FastAPI(
     title="Security AI API",
-    version="3.1.0",
+    version="4.1.0",
+    docs_url=(
+        "/docs"
+        if AppSettings.ENVIRONMENT != "production"
+        else None
+    ),
+    redoc_url=(
+        "/redoc"
+        if AppSettings.ENVIRONMENT != "production"
+        else None
+    ),
+    openapi_url=(
+        "/openapi.json"
+        if AppSettings.ENVIRONMENT != "production"
+        else None
+    ),
     lifespan=lifespan
 )
 app.include_router(
@@ -87,11 +140,22 @@ app.include_router(
 )
 
 auth_service = AuthService()
+firebase_auth_service = FirebaseAuthService(AppSettings)
 
 incident_report_service = IncidentReportService()
 report_repository = ReportRepository()
 report_exporter = ReportExporter()
 alert_reader = AlertReader()
+alert_repository = AlertRepository()
+audit_repository = AuditRepository()
+ai_quality_service = AIQualityService(alert_reader=alert_reader)
+operations_service = OperationsService(
+    notification_repository=notification_service.repository
+)
+prometheus_metrics = PrometheusMetrics()
+data_retention_service = DataRetentionService(
+    snapshot_root=SNAPSHOT_DIR
+)
 
 assistant_context = AssistantContext()
 investigation_assistant = InvestigationAssistant()
@@ -104,7 +168,7 @@ daily_report_service = DailyReportService()
 daily_report_exporter = DailyReportExporter()
 
 class AskRequest(BaseModel):
-    question: str
+    question: str = Field(min_length=1, max_length=2000)
     camera_id: str | None = None
 
 
@@ -113,9 +177,76 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class RegistrationRequest(BaseModel):
+    username: str
+    password: str
+    registration_code: str = ""
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class FirebaseSessionRequest(BaseModel):
+    id_token: str
+
+
+class UserUpdateRequest(BaseModel):
+    role: str
+    is_active: bool
+    camera_ids: list[str] = Field(default_factory=list)
+
+
+class AdminUserCreateRequest(BaseModel):
+    username: str
+    temporary_password: str = Field(min_length=10, max_length=128)
+    role: str = "viewer"
+    camera_ids: list[str] = Field(default_factory=list)
+
+
+class AdminPasswordResetRequest(BaseModel):
+    temporary_password: str = Field(min_length=10, max_length=128)
+
+
+class AlertReviewRequest(BaseModel):
+    review_status: str
+    note: str = Field(default="", max_length=500)
+
+
+class ZonePointRequest(BaseModel):
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+
+
+class CameraZoneRequest(BaseModel):
+    name: str = Field(default="Vùng cấm", min_length=1, max_length=64)
+    points: list[ZonePointRequest] = Field(min_length=3, max_length=20)
+
+
+class CameraZonesReplaceRequest(BaseModel):
+    zones: list[CameraZoneRequest] = Field(default_factory=list, max_length=5)
+
+
+class NotificationSubscriptionRequest(BaseModel):
+    camera_id: str = Field(min_length=1, max_length=64)
+    channel: str = Field(min_length=1, max_length=32)
+    destination: str = Field(min_length=1, max_length=128)
+    minimum_risk: str = Field(default="high", max_length=32)
+    is_active: bool = False
+
+
+class NotificationTestRequest(BaseModel):
+    camera_id: str = Field(min_length=1, max_length=64)
+    channel: str = Field(min_length=1, max_length=32)
+    destination: str = Field(min_length=1, max_length=128)
+
+
 PUBLIC_PATHS = {
     "/",
     "/health",
+    "/ready",
+    "/metrics",
     "/dashboard",
     "/manifest.webmanifest",
     "/service-worker.js",
@@ -127,13 +258,33 @@ PUBLIC_PATHS = {
 
 
 @app.middleware("http")
+async def request_metrics_middleware(request, call_next):
+    started_at = time.perf_counter()
+    status_code = 500
+
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        return response
+    finally:
+        route = request.scope.get("route")
+        route_path = getattr(route, "path", "unmatched")
+        prometheus_metrics.observe_request(
+            request.method,
+            route_path,
+            status_code,
+            time.perf_counter() - started_at
+        )
+
+
+@app.middleware("http")
 async def authentication_middleware(request, call_next):
     path = request.url.path
 
     if (
         not auth_service.enabled
         or path in PUBLIC_PATHS
-        or path.startswith("/auth/")
+        or path.startswith(("/auth/", "/__/auth/"))
     ):
         return await call_next(request)
 
@@ -148,6 +299,50 @@ async def authentication_middleware(request, call_next):
         )
 
     request.state.user = identity
+
+    if identity["must_change_password"]:
+        return JSONResponse(
+            status_code=428,
+            content={"detail": "Password change required."}
+        )
+
+    path_parts = path.strip("/").split("/")
+
+    if len(path_parts) >= 2 and path_parts[0] == "cameras":
+        camera_id = path_parts[1]
+
+        if not auth_service.can_access_camera(identity, camera_id):
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Camera access denied."}
+            )
+
+    query_camera_id = request.query_params.get("camera_id")
+
+    if (
+        query_camera_id
+        and not auth_service.can_access_camera(
+            identity,
+            query_camera_id
+        )
+    ):
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "Camera access denied."}
+        )
+
+    if path.startswith(("/snapshots", "/recordings")):
+        default_camera_id = camera_registry.default_camera_id
+
+        if not auth_service.can_access_camera(
+            identity,
+            default_camera_id
+        ):
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Camera access denied."}
+            )
+
     return await call_next(request)
 
 
@@ -158,13 +353,71 @@ async def websocket_state_handler(event_type, payload):
 event_bus.subscribe(websocket_state_handler)
 
 
+@app.api_route(
+    "/__/auth/{auth_path:path}",
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
+    include_in_schema=False
+)
+async def firebase_auth_proxy(auth_path, request: Request):
+    upstream_origin = AppSettings.FIREBASE_AUTH_PROXY_TARGET
+
+    if not upstream_origin:
+        raise HTTPException(
+            status_code=503,
+            detail="Firebase auth proxy is not configured."
+        )
+
+    upstream_url = f"{upstream_origin}/__/auth/{auth_path}"
+    request_headers = {
+        name: value
+        for name, value in request.headers.items()
+        if name.lower() in FIREBASE_PROXY_REQUEST_HEADERS
+    }
+    proxy_client = request.app.state.firebase_auth_proxy_client
+
+    try:
+        upstream_response = await proxy_client.request(
+            request.method,
+            upstream_url,
+            params=list(request.query_params.multi_items()),
+            headers=request_headers,
+            content=await request.body()
+        )
+    except httpx.HTTPError:
+        raise HTTPException(
+            status_code=502,
+            detail="Firebase auth helper is unavailable."
+        )
+
+    response = Response(
+        content=upstream_response.content,
+        status_code=upstream_response.status_code
+    )
+
+    for name, value in upstream_response.headers.multi_items():
+        if name.lower() in FIREBASE_PROXY_RESPONSE_EXCLUDED_HEADERS:
+            continue
+
+        response.headers.append(
+            name,
+            firebase_proxy_response_header(
+                name,
+                value,
+                AppSettings.FIREBASE_AUTH_PROXY_TARGET,
+                str(request.base_url).rstrip("/")
+            )
+        )
+
+    return response
+
+
 @app.get("/")
 def root():
     health = camera_registry.health()
 
     return {
         "name": "Security AI API",
-        "version": "3.1.0",
+        "version": "4.1.0",
         "status": health["status"],
         "auth_enabled": auth_service.enabled
     }
@@ -173,33 +426,84 @@ def root():
 @app.get("/health")
 def health():
     result = camera_registry.health()
-    result["authentication"] = auth_service.configuration()
-    return result
+    return {
+        "status": result["status"],
+        "version": "4.1.0",
+        "camera_count": result["camera_count"],
+        "running_count": result["running_count"],
+        "offline_count": result["offline_count"],
+        "authentication_enabled": auth_service.enabled
+    }
 
 
-@app.post("/auth/login")
-def login(
-    credentials: LoginRequest,
-    request: Request,
-    response: Response
-):
-    client_id = (
+@app.get("/ready")
+def readiness():
+    result = operations_service.readiness(camera_registry.health())
+    return JSONResponse(
+        status_code=200 if result["ready"] else 503,
+        content=result
+    )
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics(request: Request):
+    if not AppSettings.METRICS_ENABLED:
+        raise HTTPException(status_code=404, detail="Metrics are disabled.")
+
+    expected_token = AppSettings.METRICS_TOKEN
+
+    if expected_token:
+        authorization = request.headers.get("authorization", "")
+        candidate = (
+            authorization[7:]
+            if authorization.lower().startswith("bearer ")
+            else request.headers.get("x-metrics-token", "")
+        )
+
+        if not secrets.compare_digest(candidate, expected_token):
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Invalid metrics token."},
+                headers={"WWW-Authenticate": "Bearer"}
+            )
+    elif AppSettings.ENVIRONMENT == "production":
+        raise HTTPException(
+            status_code=503,
+            detail="METRICS_TOKEN is required in production."
+        )
+
+    content = prometheus_metrics.render(
+        camera_registry.health(),
+        alert_reader.quality_counts(),
+        notification_service.repository.metric_counts(),
+        ai_quality_service.build()
+    )
+    return Response(
+        content=content,
+        headers={"Content-Type": PrometheusMetrics.content_type}
+    )
+
+
+def client_id(request):
+    direct_client = (
         request.client.host
         if request.client is not None
         else "unknown"
     )
-    identity = auth_service.authenticate(
-        credentials.username,
-        credentials.password,
-        client_id
-    )
 
-    if identity is None:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid credentials or too many attempts."
-        )
+    if not AppSettings.TRUST_PROXY_HEADERS:
+        return direct_client
 
+    forwarded_for = request.headers.get("x-forwarded-for", "")
+    candidate = forwarded_for.split(",", 1)[0].strip()
+
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return direct_client
+
+
+def set_auth_cookie(response, identity):
     token = auth_service.create_token(identity)
     response.set_cookie(
         key=auth_service.cookie_name,
@@ -211,15 +515,8 @@ def login(
         path="/"
     )
 
-    return {
-        "authenticated": True,
-        "auth_enabled": auth_service.enabled,
-        **identity
-    }
 
-
-@app.get("/auth/me")
-def current_user(request: Request):
+def session_identity(request):
     identity = auth_service.verify_token(
         request.cookies.get(auth_service.cookie_name)
     )
@@ -230,10 +527,289 @@ def current_user(request: Request):
             detail="Authentication required."
         )
 
+    return identity
+
+
+def require_role(request, *roles):
+    identity = getattr(request.state, "user", None)
+
+    if identity is None:
+        identity = session_identity(request)
+
+    if identity["role"] not in roles:
+        raise HTTPException(
+            status_code=403,
+            detail="Insufficient permissions."
+        )
+
+    return identity
+
+
+def scoped_camera_id(request, camera_id):
+    identity = getattr(request.state, "user", None)
+
+    if identity is None:
+        identity = session_identity(request)
+
+    if identity["role"] == "admin" or "*" in identity["camera_ids"]:
+        return camera_id
+
+    if camera_id:
+        if not auth_service.can_access_camera(identity, camera_id):
+            raise HTTPException(
+                status_code=403,
+                detail="Camera access denied."
+            )
+
+        return camera_id
+
+    if len(identity["camera_ids"]) == 1:
+        return identity["camera_ids"][0]
+
+    raise HTTPException(
+        status_code=400,
+        detail="camera_id is required for this account."
+    )
+
+
+def authorize_report(request, report_id):
+    camera_id = report_repository.get_camera_id(report_id)
+
+    if camera_id is None:
+        raise HTTPException(status_code=404, detail="Report not found.")
+
+    scoped_camera_id(request, camera_id)
+
+
+def assistant_memory_scope(request, camera_id):
+    identity = getattr(request.state, "user", None)
+
+    if identity is None:
+        identity = session_identity(request)
+
+    return f"user:{identity['user_id']}:camera:{camera_id}"
+
+
+def run_ai_generation(generator):
+    try:
+        result = generator()
+    except Exception as error:
+        print(f"[ASSISTANT] Generation failed: {error}")
+        raise HTTPException(
+            status_code=503,
+            detail="AI assistant is temporarily unavailable."
+        )
+
+    if not str(result or "").strip():
+        raise HTTPException(
+            status_code=502,
+            detail="AI assistant returned an empty response."
+        )
+
+    return result
+
+
+def valid_camera_ids(camera_ids):
+    configured_camera_ids = {
+        config.camera_id
+        for config in camera_registry.configs
+    }
+
+    if not set(camera_ids).issubset(configured_camera_ids | {"*"}):
+        raise HTTPException(
+            status_code=400,
+            detail="Unknown camera id."
+        )
+
+
+def record_audit(
+    identity,
+    action,
+    target_type,
+    target_id=None,
+    camera_id=None,
+    details=None
+):
+    try:
+        audit_repository.record(
+            identity=identity,
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            camera_id=camera_id,
+            details=details
+        )
+    except Exception as error:
+        print(f"[AUDIT] Cannot record {action}: {error}")
+
+
+def validated_zones(zone_request):
+    zones = []
+
+    for zone in zone_request.zones:
+        points = [
+            {"x": float(point.x), "y": float(point.y)}
+            for point in zone.points
+        ]
+        unique_points = {
+            (round(point["x"], 6), round(point["y"], 6))
+            for point in points
+        }
+
+        if len(unique_points) < 3:
+            raise HTTPException(
+                status_code=400,
+                detail="Vùng cấm cần ít nhất 3 điểm khác nhau."
+            )
+
+        area = abs(
+            sum(
+                points[index]["x"]
+                * points[(index + 1) % len(points)]["y"]
+                - points[(index + 1) % len(points)]["x"]
+                * points[index]["y"]
+                for index in range(len(points))
+            )
+        ) / 2
+
+        if area < 0.0001:
+            raise HTTPException(
+                status_code=400,
+                detail="Các điểm vùng cấm không tạo thành một đa giác hợp lệ."
+            )
+
+        zones.append(
+            {
+                "name": zone.name.strip(),
+                "points": points
+            }
+        )
+
+    return zones
+
+
+@app.get("/auth/config")
+def auth_configuration():
+    result = auth_service.configuration()
+    result["firebase"] = firebase_auth_service.configuration()
+    return result
+
+
+@app.post("/auth/register")
+def register(
+    registration: RegistrationRequest,
+    request: Request,
+    response: Response
+):
+    try:
+        identity = auth_service.register(
+            registration.username,
+            registration.password,
+            registration.registration_code,
+            client_id(request)
+        )
+    except RegistrationError as error:
+        raise HTTPException(
+            status_code=error.status_code,
+            detail=str(error)
+        )
+
+    set_auth_cookie(response, identity)
+    return {
+        "registered": True,
+        "authenticated": True,
+        **identity
+    }
+
+
+@app.post("/auth/login")
+def login(
+    credentials: LoginRequest,
+    request: Request,
+    response: Response
+):
+    identity = auth_service.authenticate(
+        credentials.username,
+        credentials.password,
+        client_id(request)
+    )
+
+    if identity is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid credentials or too many attempts."
+        )
+
+    set_auth_cookie(response, identity)
+
     return {
         "authenticated": True,
         "auth_enabled": auth_service.enabled,
         **identity
+    }
+
+
+@app.post("/auth/firebase-session")
+def firebase_session(
+    firebase_request: FirebaseSessionRequest,
+    response: Response
+):
+    try:
+        claims = firebase_auth_service.verify_id_token(
+            firebase_request.id_token
+        )
+        identity = auth_service.authenticate_firebase(claims)
+    except (
+        FirebaseAuthenticationError,
+        RegistrationError
+    ) as error:
+        raise HTTPException(
+            status_code=error.status_code,
+            detail=str(error)
+        )
+
+    set_auth_cookie(response, identity)
+    return {
+        "authenticated": True,
+        **identity
+    }
+
+
+@app.get("/auth/me")
+def current_user(request: Request):
+    identity = session_identity(request)
+
+    return {
+        "authenticated": True,
+        "auth_enabled": auth_service.enabled,
+        **identity
+    }
+
+
+@app.post("/auth/change-password")
+def change_password(
+    password_request: ChangePasswordRequest,
+    request: Request,
+    response: Response
+):
+    identity = session_identity(request)
+
+    try:
+        updated_identity = auth_service.change_password(
+            identity,
+            password_request.current_password,
+            password_request.new_password
+        )
+    except RegistrationError as error:
+        raise HTTPException(
+            status_code=error.status_code,
+            detail=str(error)
+        )
+
+    set_auth_cookie(response, updated_identity)
+    return {
+        "password_changed": True,
+        **updated_identity
     }
 
 
@@ -249,8 +825,162 @@ def logout(response: Response):
     return {"authenticated": False}
 
 
+@app.get("/admin/users")
+def admin_users(request: Request):
+    require_role(request, "admin")
+    return {"users": auth_service.list_users()}
+
+
+@app.post("/admin/users", status_code=201)
+def create_admin_user(
+    user_create: AdminUserCreateRequest,
+    request: Request
+):
+    identity = require_role(request, "admin")
+    valid_camera_ids(user_create.camera_ids)
+
+    try:
+        user = auth_service.create_user(
+            user_create.username,
+            user_create.temporary_password,
+            user_create.role,
+            user_create.camera_ids
+        )
+    except RegistrationError as error:
+        raise HTTPException(
+            status_code=error.status_code,
+            detail=str(error)
+        )
+
+    record_audit(
+        identity,
+        "user.created",
+        "user",
+        user["user_id"],
+        details={
+            "username": user["username"],
+            "role": user["role"],
+            "camera_ids": user["camera_ids"]
+        }
+    )
+
+    return {"created": True, "user": user}
+
+
+@app.patch("/admin/users/{user_id}")
+def update_admin_user(
+    user_id: int,
+    user_update: UserUpdateRequest,
+    request: Request
+):
+    identity = require_role(request, "admin")
+    valid_camera_ids(user_update.camera_ids)
+
+    try:
+        user = auth_service.update_user(
+            identity,
+            user_id,
+            user_update.role,
+            user_update.is_active,
+            user_update.camera_ids
+        )
+    except RegistrationError as error:
+        raise HTTPException(
+            status_code=error.status_code,
+            detail=str(error)
+        )
+
+    record_audit(
+        identity,
+        "user.updated",
+        "user",
+        user_id,
+        details={
+            "username": user["username"],
+            "role": user["role"],
+            "is_active": user["is_active"],
+            "camera_ids": user["camera_ids"]
+        }
+    )
+
+    return {"updated": True, "user": user}
+
+
+@app.post("/admin/users/{user_id}/reset-password")
+def reset_admin_user_password(
+    user_id: int,
+    password_reset: AdminPasswordResetRequest,
+    request: Request
+):
+    identity = require_role(request, "admin")
+
+    try:
+        user = auth_service.reset_user_password(
+            identity,
+            user_id,
+            password_reset.temporary_password
+        )
+    except RegistrationError as error:
+        raise HTTPException(
+            status_code=error.status_code,
+            detail=str(error)
+        )
+
+    record_audit(
+        identity,
+        "user.password_reset",
+        "user",
+        user_id,
+        details={"username": user["username"]}
+    )
+
+    return {"password_reset": True, "user": user}
+
+
+@app.get("/admin/audit-logs")
+def admin_audit_logs(
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=200)
+):
+    require_role(request, "admin")
+    return {"logs": audit_repository.get_latest(limit)}
+
+
+@app.get("/admin/operations")
+def admin_operations(request: Request):
+    require_role(request, "admin")
+    return operations_service.build(
+        camera_registry.health(),
+        notification_service.health(),
+        ai_quality_service.build()
+    )
+
+
+@app.get("/admin/data-retention")
+def admin_data_retention(request: Request):
+    require_role(request, "admin")
+    return data_retention_service.preview()
+
+
+@app.post("/admin/data-retention/run")
+def run_admin_data_retention(request: Request):
+    identity = require_role(request, "admin")
+    result = data_retention_service.cleanup()
+    record_audit(
+        identity,
+        "data_retention.executed",
+        "system",
+        details={
+            "deleted_records": result["deleted_records"],
+            "deleted_files": result["deleted_files"]
+        }
+    )
+    return result
+
+
 @app.get("/state")
-def get_state():
+def get_state(request: Request):
+    scoped_camera_id(request, camera_registry.default_camera_id)
     state = RuntimeState.get()
 
     if state is None:
@@ -263,7 +993,8 @@ def get_state():
 
 
 @app.get("/video_feed")
-def video_feed():
+def video_feed(request: Request):
+    scoped_camera_id(request, camera_registry.default_camera_id)
     return StreamingResponse(
         video_stream.generate_frames(),
         media_type="multipart/x-mixed-replace; boundary=frame"
@@ -296,8 +1027,38 @@ def require_camera(camera_id):
 
 
 @app.get("/cameras")
-def cameras():
-    return camera_registry.health()
+def cameras(request: Request):
+    identity = require_role(
+        request,
+        "admin",
+        "operator",
+        "viewer"
+    )
+    result = camera_registry.health()
+
+    if identity["role"] == "admin" or "*" in identity["camera_ids"]:
+        return result
+
+    result["cameras"] = [
+        camera
+        for camera in result["cameras"]
+        if camera["camera_id"] in identity["camera_ids"]
+    ]
+    result["camera_count"] = len(result["cameras"])
+    result["running_count"] = sum(
+        camera["status"] == "running"
+        for camera in result["cameras"]
+    )
+    result["offline_count"] = sum(
+        camera["status"] in {"failed", "camera_offline", "degraded"}
+        for camera in result["cameras"]
+    )
+    result["default_camera_id"] = (
+        result["cameras"][0]["camera_id"]
+        if result["cameras"]
+        else None
+    )
+    return result
 
 
 @app.get("/cameras/{camera_id}/health")
@@ -329,7 +1090,8 @@ def camera_video_feed(camera_id: str):
 
 
 @app.post("/cameras/{camera_id}/restart")
-async def restart_camera(camera_id: str):
+async def restart_camera(camera_id: str, request: Request):
+    require_role(request, "admin")
     stream = require_camera(camera_id)
     await asyncio.to_thread(stream.stop)
 
@@ -345,6 +1107,145 @@ async def restart_camera(camera_id: str):
         "camera_id": camera_id,
         "worker": stream.health()
     }
+
+
+@app.get("/cameras/{camera_id}/zones")
+def camera_zones(camera_id: str, request: Request):
+    require_camera(camera_id)
+    require_role(request, "admin", "operator", "viewer")
+    return {
+        "camera_id": camera_id,
+        "zones": zone_store.get(camera_id)
+    }
+
+
+@app.put("/cameras/{camera_id}/zones")
+def replace_camera_zones(
+    camera_id: str,
+    zone_request: CameraZonesReplaceRequest,
+    request: Request
+):
+    require_camera(camera_id)
+    identity = require_role(request, "admin", "operator")
+    zones = validated_zones(zone_request)
+    saved = zone_store.replace(camera_id, zones, identity)
+
+    record_audit(
+        identity,
+        "camera.zones_updated",
+        "camera",
+        camera_id,
+        camera_id=camera_id,
+        details={
+            "zone_count": len(saved),
+            "point_counts": [len(zone["points"]) for zone in saved]
+        }
+    )
+
+    return {
+        "updated": True,
+        "camera_id": camera_id,
+        "zones": saved
+    }
+
+
+@app.get("/notifications/subscriptions")
+def notification_subscriptions(
+    request: Request,
+    camera_id: str
+):
+    identity = require_role(request, "admin", "operator", "viewer")
+    camera_id = scoped_camera_id(request, camera_id)
+    require_camera(camera_id)
+    subscriptions = notification_service.repository.list_for_user(
+        identity["user_id"],
+        camera_id
+    )
+    deliveries = notification_service.repository.latest_deliveries(
+        identity["user_id"],
+        camera_id,
+        10
+    )
+    return {
+        "camera_id": camera_id,
+        "channels": notification_service.channel_status(),
+        "subscriptions": subscriptions,
+        "deliveries": deliveries
+    }
+
+
+@app.put("/notifications/subscriptions")
+def save_notification_subscription(
+    subscription_request: NotificationSubscriptionRequest,
+    request: Request
+):
+    identity = require_role(request, "admin", "operator", "viewer")
+    camera_id = scoped_camera_id(
+        request,
+        subscription_request.camera_id
+    )
+    require_camera(camera_id)
+
+    try:
+        subscription = notification_service.save_subscription(
+            identity["user_id"],
+            camera_id,
+            subscription_request.channel,
+            subscription_request.destination,
+            subscription_request.minimum_risk,
+            subscription_request.is_active
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    record_audit(
+        identity,
+        "notification.subscription_updated",
+        "notification_subscription",
+        subscription["id"],
+        camera_id=camera_id,
+        details={
+            "channel": subscription["channel"],
+            "minimum_risk": subscription["minimum_risk"],
+            "is_active": subscription["is_active"]
+        }
+    )
+
+    return {"updated": True, "subscription": subscription}
+
+
+@app.post("/notifications/test")
+def test_notification(
+    test_request: NotificationTestRequest,
+    request: Request
+):
+    require_role(request, "admin", "operator", "viewer")
+    camera_id = scoped_camera_id(request, test_request.camera_id)
+    stream = require_camera(camera_id)
+
+    try:
+        channel, destination, _ = notification_service.validate_subscription(
+            test_request.channel,
+            test_request.destination,
+            "high",
+            False
+        )
+        notification_service.send_test(
+            channel,
+            destination,
+            stream.camera_name
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    except NotificationProviderError as error:
+        raise HTTPException(status_code=502, detail=str(error))
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="Không thể kết nối nhà cung cấp cảnh báo."
+        )
+
+    return {"sent": True, "channel": channel}
 
 
 @app.get("/service-worker.js")
@@ -366,9 +1267,11 @@ def app_icon():
 
 @app.get("/alerts/latest")
 def latest_alerts(
-    limit: int = 10,
+    request: Request,
+    limit: int = Query(default=10, ge=1, le=100),
     camera_id: str | None = None
 ):
+    camera_id = scoped_camera_id(request, camera_id)
     rows = alert_reader.get_latest(limit, camera_id)
 
     return [
@@ -381,14 +1284,80 @@ def latest_alerts(
             "reason": row[5],
             "timestamp": row[6],
             "status": row[7],
-            "camera_id": row[8]
+            "camera_id": row[8],
+            "review_status": row[9] or "new",
+            "reviewed_by_username": row[10],
+            "reviewed_at": row[11],
+            "review_note": row[12]
         }
         for row in rows
     ]
 
 
+@app.patch("/alerts/{alert_id}/review")
+def review_alert(
+    alert_id: int,
+    alert_review: AlertReviewRequest,
+    request: Request
+):
+    identity = require_role(request, "admin", "operator")
+    alert = alert_repository.get_by_id(alert_id)
+
+    if alert is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Alert not found."
+        )
+
+    scoped_camera_id(request, alert["camera_id"])
+    review_status = alert_review.review_status.strip().lower()
+
+    try:
+        updated_alert = alert_repository.update_review(
+            alert_id,
+            review_status,
+            identity,
+            alert_review.note
+        )
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
+    record_audit(
+        identity,
+        "alert.reviewed",
+        "alert",
+        alert_id,
+        camera_id=alert["camera_id"],
+        details={
+            "review_status": review_status,
+            "note": str(alert_review.note or "").strip()
+        }
+    )
+
+    return {
+        "updated": True,
+        "alert": {
+            "id": updated_alert["id"],
+            "camera_id": updated_alert["camera_id"],
+            "review_status": updated_alert["review_status"],
+            "reviewed_by_username": (
+                updated_alert["reviewed_by_username"]
+            ),
+            "reviewed_at": updated_alert["reviewed_at"],
+            "review_note": updated_alert["review_note"]
+        }
+    }
+
+
 @app.get("/analytics/risk-summary")
-def risk_summary(camera_id: str | None = None):
+def risk_summary(
+    request: Request,
+    camera_id: str | None = None
+):
+    camera_id = scoped_camera_id(request, camera_id)
     rows = report_repository.count_by_risk(camera_id)
 
     result = {
@@ -403,15 +1372,34 @@ def risk_summary(camera_id: str | None = None):
     return result
 
 
+@app.get("/analytics/ai-quality")
+def ai_quality(
+    request: Request,
+    camera_id: str | None = None,
+    days: int = Query(default=30, ge=1, le=365)
+):
+    camera_id = scoped_camera_id(request, camera_id)
+    return ai_quality_service.build(camera_id, days)
+
+
 @app.get("/reports/current")
-def current_report(camera_id: str | None = None):
+def current_report(
+    request: Request,
+    camera_id: str | None = None
+):
+    camera_id = scoped_camera_id(request, camera_id)
     return incident_report_service.build_from_state(
         RuntimeState.get(camera_id)
     )
 
 
 @app.post("/reports/save")
-def save_report(camera_id: str | None = None):
+def save_report(
+    request: Request,
+    camera_id: str | None = None
+):
+    require_role(request, "admin", "operator")
+    camera_id = scoped_camera_id(request, camera_id)
     report = incident_report_service.build_from_state(
         RuntimeState.get(camera_id)
     )
@@ -429,9 +1417,11 @@ def save_report(camera_id: str | None = None):
 
 @app.get("/reports/latest")
 def latest_reports(
-    limit: int = 20,
+    request: Request,
+    limit: int = Query(default=20, ge=1, le=100),
     camera_id: str | None = None
 ):
+    camera_id = scoped_camera_id(request, camera_id)
     rows = report_repository.get_latest(limit, camera_id)
 
     return [
@@ -447,7 +1437,8 @@ def latest_reports(
 
 
 @app.get("/reports/{report_id}/pdf")
-def export_report_pdf(report_id: int):
+def export_report_pdf(report_id: int, request: Request):
+    authorize_report(request, report_id)
     row = report_repository.get_by_id(report_id)
 
     if row is None:
@@ -465,7 +1456,8 @@ def export_report_pdf(report_id: int):
 
 
 @app.get("/reports/{report_id}")
-def get_report(report_id: int):
+def get_report(report_id: int, request: Request):
+    authorize_report(request, report_id)
     row = report_repository.get_by_id(report_id)
 
     if row is None:
@@ -484,20 +1476,31 @@ def get_report(report_id: int):
 
 
 @app.post("/assistant/ask")
-def ask_assistant(request: AskRequest):
-    memory = conversation_memory.get_recent()
+def ask_assistant(request: AskRequest, http_request: Request):
+    request.camera_id = scoped_camera_id(
+        http_request,
+        request.camera_id
+    )
+    memory_scope = assistant_memory_scope(
+        http_request,
+        request.camera_id
+    )
+    memory = conversation_memory.get_recent(memory_scope)
 
     context = assistant_context.build(
         RuntimeState.get(request.camera_id),
         memory
     )
 
-    answer = investigation_assistant.answer(
-        request.question,
-        context
+    answer = run_ai_generation(
+        lambda: investigation_assistant.answer(
+            request.question,
+            context
+        )
     )
 
     conversation_memory.add(
+        memory_scope,
         request.question,
         answer
     )
@@ -505,13 +1508,20 @@ def ask_assistant(request: AskRequest):
     return {
         "question": request.question,
         "answer": answer,
-        "memory_count": len(conversation_memory.get_recent())
+        "memory_count": len(
+            conversation_memory.get_recent(memory_scope)
+        )
     }
 
 
 @app.post("/assistant/clear-memory")
-def clear_assistant_memory():
-    conversation_memory.clear()
+def clear_assistant_memory(
+    request: Request,
+    camera_id: str | None = None
+):
+    camera_id = scoped_camera_id(request, camera_id)
+    memory_scope = assistant_memory_scope(request, camera_id)
+    conversation_memory.clear(memory_scope)
 
     return {
         "status": "cleared"
@@ -519,18 +1529,28 @@ def clear_assistant_memory():
 
 
 @app.get("/assistant/session-summary")
-def assistant_session_summary(camera_id: str | None = None):
+def assistant_session_summary(
+    request: Request,
+    camera_id: str | None = None
+):
+    camera_id = scoped_camera_id(request, camera_id)
+    memory_scope = assistant_memory_scope(request, camera_id)
     return session_summary_service.build_summary(
         RuntimeState.get(camera_id),
-        conversation_memory.get_recent()
+        conversation_memory.get_recent(memory_scope)
     )
 
 
 @app.get("/assistant/session-summary/ai")
-def assistant_session_summary_ai(camera_id: str | None = None):
+def assistant_session_summary_ai(
+    request: Request,
+    camera_id: str | None = None
+):
+    camera_id = scoped_camera_id(request, camera_id)
+    memory_scope = assistant_memory_scope(request, camera_id)
     summary_data = session_summary_service.build_summary(
         RuntimeState.get(camera_id),
-        conversation_memory.get_recent()
+        conversation_memory.get_recent(memory_scope)
     )
 
     if "error" in summary_data:
@@ -538,9 +1558,11 @@ def assistant_session_summary_ai(camera_id: str | None = None):
 
     prompt = session_summary_service.build_prompt(summary_data)
 
-    answer = investigation_assistant.llm_client.generate(
-        prompt,
-        LLMMode.MEDIUM
+    answer = run_ai_generation(
+        lambda: investigation_assistant.llm_client.generate(
+            prompt,
+            LLMMode.MEDIUM
+        )
     )
 
     return {
@@ -550,7 +1572,8 @@ def assistant_session_summary_ai(camera_id: str | None = None):
 
 
 @app.get("/assistant/investigate-report/{report_id}")
-def investigate_report(report_id: int):
+def investigate_report(report_id: int, request: Request):
+    authorize_report(request, report_id)
     row = report_repository.get_by_id(report_id)
 
     if row is None:
@@ -569,9 +1592,11 @@ def investigate_report(report_id: int):
 
     prompt = incident_investigator.build_prompt(report)
 
-    answer = investigation_assistant.llm_client.generate(
-        prompt,
-        LLMMode.LONG
+    answer = run_ai_generation(
+        lambda: investigation_assistant.llm_client.generate(
+            prompt,
+            LLMMode.LONG
+        )
     )
 
     return {
@@ -581,7 +1606,11 @@ def investigate_report(report_id: int):
 
 
 @app.get("/assistant/explain-risk")
-def explain_risk(camera_id: str | None = None):
+def explain_risk(
+    request: Request,
+    camera_id: str | None = None
+):
+    camera_id = scoped_camera_id(request, camera_id)
     prompt = risk_explainer.build_prompt(
         RuntimeState.get(camera_id)
     )
@@ -591,9 +1620,11 @@ def explain_risk(camera_id: str | None = None):
             "error": "No security state available."
         }
 
-    answer = investigation_assistant.llm_client.generate(
-        prompt,
-        LLMMode.MEDIUM
+    answer = run_ai_generation(
+        lambda: investigation_assistant.llm_client.generate(
+            prompt,
+            LLMMode.MEDIUM
+        )
     )
 
     return {
@@ -602,7 +1633,11 @@ def explain_risk(camera_id: str | None = None):
 
 
 @app.get("/assistant/timeline-narrative")
-def timeline_narrative(camera_id: str | None = None):
+def timeline_narrative(
+    request: Request,
+    camera_id: str | None = None
+):
+    camera_id = scoped_camera_id(request, camera_id)
     prompt = timeline_narrator.build_prompt(
         RuntimeState.get(camera_id)
     )
@@ -612,9 +1647,11 @@ def timeline_narrative(camera_id: str | None = None):
             "error": "No security state available."
         }
 
-    answer = investigation_assistant.llm_client.generate(
-        prompt,
-        LLMMode.MEDIUM
+    answer = run_ai_generation(
+        lambda: investigation_assistant.llm_client.generate(
+            prompt,
+            LLMMode.MEDIUM
+        )
     )
 
     return {
@@ -624,11 +1661,19 @@ def timeline_narrative(camera_id: str | None = None):
 
 @app.get("/assistant/search-incidents")
 def search_incidents(
+    request: Request,
     risk: str = "HIGH",
-    limit: int = 10,
+    limit: int = Query(default=10, ge=1, le=100),
     camera_id: str | None = None
 ):
+    camera_id = scoped_camera_id(request, camera_id)
     risk = risk.upper()
+
+    if risk not in {"HIGH", "MEDIUM", "LOW"}:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid risk level."
+        )
 
     rows = report_repository.search_by_risk(
         risk,
@@ -653,7 +1698,11 @@ def search_incidents(
 
 
 @app.get("/assistant/daily-report")
-def daily_report(camera_id: str | None = None):
+def daily_report(
+    request: Request,
+    camera_id: str | None = None
+):
+    camera_id = scoped_camera_id(request, camera_id)
     rows = report_repository.get_all_latest(50, camera_id)
 
     if not rows:
@@ -663,9 +1712,11 @@ def daily_report(camera_id: str | None = None):
 
     prompt = daily_report_service.build_prompt(rows)
 
-    answer = investigation_assistant.llm_client.generate(
-        prompt,
-        LLMMode.LONG
+    answer = run_ai_generation(
+        lambda: investigation_assistant.llm_client.generate(
+            prompt,
+            LLMMode.LONG
+        )
     )
 
     return {
@@ -675,7 +1726,11 @@ def daily_report(camera_id: str | None = None):
 
 
 @app.get("/assistant/daily-report/pdf")
-def daily_report_pdf(camera_id: str | None = None):
+def daily_report_pdf(
+    request: Request,
+    camera_id: str | None = None
+):
+    camera_id = scoped_camera_id(request, camera_id)
     rows = report_repository.get_all_latest(50, camera_id)
 
     if not rows:
@@ -685,9 +1740,11 @@ def daily_report_pdf(camera_id: str | None = None):
 
     prompt = daily_report_service.build_prompt(rows)
 
-    answer = investigation_assistant.llm_client.generate(
-        prompt,
-        LLMMode.LONG
+    answer = run_ai_generation(
+        lambda: investigation_assistant.llm_client.generate(
+            prompt,
+            LLMMode.LONG
+        )
     )
 
     pdf_path = daily_report_exporter.export_pdf(answer)
@@ -705,11 +1762,16 @@ async def websocket_endpoint(websocket: WebSocket):
         websocket.cookies.get(auth_service.cookie_name)
     )
 
-    if identity is None:
+    if identity is None or identity["must_change_password"]:
         await websocket.close(code=1008)
         return
 
-    await ws_manager.connect(websocket)
+    camera_ids = (
+        ["*"]
+        if identity["role"] == "admin"
+        else identity["camera_ids"]
+    )
+    await ws_manager.connect(websocket, camera_ids)
 
     try:
         while True:

@@ -11,8 +11,12 @@ class ObjectManager:
         self.objects = {}
         self.state_updater = StateUpdater()
 
-    def update(self, detections):
-        current_time = time.time()
+    def update(self, detections, current_time=None):
+        current_time = (
+            time.time()
+            if current_time is None
+            else float(current_time)
+        )
         tracked_objects = []
 
         if detections.tracker_id is None:
@@ -46,12 +50,17 @@ class ObjectManager:
                     first_seen=current_time,
                     last_seen=current_time,
                     center=(center_x, center_y),
-                    history=[(center_x, center_y)]
+                    history=[(center_x, center_y)],
+                    bbox=tuple(float(value) for value in xyxy)
                 )
 
             tracked_object = self.objects[object_key]
 
             tracked_object.confidence = confidence
+            tracked_object.bbox = tuple(
+                float(value)
+                for value in xyxy
+            )
 
             previous_last_seen = tracked_object.last_seen
 

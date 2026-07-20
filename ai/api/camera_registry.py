@@ -5,12 +5,19 @@ from settings.camera_config import load_camera_configs
 
 class CameraRegistry:
 
-    def __init__(self, event_bus=None):
+    def __init__(
+        self,
+        event_bus=None,
+        zone_provider=None,
+        notification_service=None
+    ):
         self.configs = load_camera_configs()
         self.streams = {
             config.camera_id: VideoStream(
                 event_bus=event_bus,
-                camera_config=config
+                camera_config=config,
+                zone_provider=zone_provider,
+                notification_service=notification_service
             )
             for config in self.configs
         }

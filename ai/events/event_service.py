@@ -13,8 +13,17 @@ class EventService:
             message = "Unknown object detected"
 
             if state.object_type == ObjectType.PERSON:
+                action = getattr(state, "action", "normal")
 
-                if state.in_restricted_zone:
+                if action == "lying_still":
+                    event_type = EventType.PERSON_LYING_STILL
+                    message = "Person is lying still"
+
+                elif action == "fall_detected":
+                    event_type = EventType.PERSON_FALL_DETECTED
+                    message = "Person fall detected"
+
+                elif state.in_restricted_zone:
                     event_type = EventType.PERSON_IN_RESTRICTED_ZONE
                     message = "Person entered restricted zone"
 

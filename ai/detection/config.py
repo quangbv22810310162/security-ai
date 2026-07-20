@@ -1,5 +1,5 @@
 # Model
-MODEL_PATH = "yolo11m.pt"
+MODEL_PATH = "yolo11n.pt"
 
 # Camera
 CAMERA_INDEX = 0

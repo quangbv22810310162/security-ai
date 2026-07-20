@@ -46,6 +46,19 @@ def _env_int_list(name, default):
     ]
 
 
+def _env_string_list(name, default):
+    value = os.getenv(name)
+
+    if value is None:
+        return list(default)
+
+    return [
+        item.strip().lower()
+        for item in value.split(",")
+        if item.strip()
+    ]
+
+
 def _env_zone(name, default):
     values = _env_int_list(name, list(default))
 
@@ -79,6 +92,10 @@ def _resolve_path(value):
 class AppSettings:
     AI_ROOT = AI_ROOT
     PROJECT_ROOT = PROJECT_ROOT
+    ENVIRONMENT = os.getenv(
+        "APP_ENV",
+        "development"
+    ).strip().lower()
 
     DATABASE_URL = os.getenv(
         "DATABASE_URL",
@@ -86,8 +103,13 @@ class AppSettings:
     )
 
     MODEL_PATH = _resolve_path(
-        os.getenv("MODEL_PATH", "yolo11m.pt")
+        os.getenv("MODEL_PATH", "yolo11n.pt")
     )
+    MODEL_VERSION = os.getenv(
+        "MODEL_VERSION",
+        Path(MODEL_PATH).stem
+    ).strip()
+    MODEL_SHA256 = os.getenv("MODEL_SHA256", "").strip().lower()
 
     IMAGE_SIZE = _env_int("IMAGE_SIZE", 640)
     CONFIDENCE = _env_float("CONFIDENCE", 0.6)
@@ -95,7 +117,7 @@ class AppSettings:
 
     DETECT_CLASSES = _env_int_list(
         "DETECT_CLASSES",
-        [0, 15]
+        [0, 1, 2, 3, 5, 7, 15, 16, 24, 26, 28, 63, 67]
     )
 
     CAMERA_NAME = os.getenv("CAMERA_NAME", "Camera 01")
@@ -138,6 +160,26 @@ class AppSettings:
         "SNAPSHOT_COOLDOWN_SECONDS",
         10
     )
+    SNAPSHOT_RETENTION_DAYS = _env_int(
+        "SNAPSHOT_RETENTION_DAYS",
+        30
+    )
+    ALERT_RETENTION_DAYS = _env_int(
+        "ALERT_RETENTION_DAYS",
+        90
+    )
+    REPORT_RETENTION_DAYS = _env_int(
+        "REPORT_RETENTION_DAYS",
+        180
+    )
+    AUDIT_RETENTION_DAYS = _env_int(
+        "AUDIT_RETENTION_DAYS",
+        365
+    )
+    NOTIFICATION_RETENTION_DAYS = _env_int(
+        "NOTIFICATION_RETENTION_DAYS",
+        30
+    )
 
     RESTRICTED_ZONE = _env_zone(
         "RESTRICTED_ZONE",
@@ -158,20 +200,99 @@ class AppSettings:
     )
     LOITERING_SECONDS = _env_float("LOITERING_SECONDS", 15)
 
+    POSE_ENABLED = _env_bool("POSE_ENABLED", False)
+    POSE_MODEL_PATH = os.getenv(
+        "POSE_MODEL_PATH",
+        "yolo11n-pose.pt"
+    ).strip()
+    POSE_IMAGE_SIZE = _env_int("POSE_IMAGE_SIZE", 640)
+    POSE_CONFIDENCE = _env_float("POSE_CONFIDENCE", 0.45)
+    POSE_KEYPOINT_CONFIDENCE = _env_float(
+        "POSE_KEYPOINT_CONFIDENCE",
+        0.35
+    )
+    POSE_MATCH_IOU = _env_float("POSE_MATCH_IOU", 0.25)
+    POSE_INTERVAL_FRAMES = _env_int("POSE_INTERVAL_FRAMES", 2)
+    POSE_DEVICE = os.getenv("POSE_DEVICE", "").strip()
+
+    FALL_ASPECT_RATIO_THRESHOLD = _env_float(
+        "FALL_ASPECT_RATIO_THRESHOLD",
+        1.1
+    )
+    FALL_TORSO_ANGLE_THRESHOLD = _env_float(
+        "FALL_TORSO_ANGLE_THRESHOLD",
+        55
+    )
+    FALL_VERTICAL_SPEED_THRESHOLD = _env_float(
+        "FALL_VERTICAL_SPEED_THRESHOLD",
+        0.22
+    )
+    FALL_CONFIRMATION_SECONDS = _env_float(
+        "FALL_CONFIRMATION_SECONDS",
+        0.4
+    )
+    FALL_DROP_WINDOW_SECONDS = _env_float(
+        "FALL_DROP_WINDOW_SECONDS",
+        2.5
+    )
+    FALL_ALERT_HOLD_SECONDS = _env_float(
+        "FALL_ALERT_HOLD_SECONDS",
+        3
+    )
+    LYING_DURATION_SECONDS = _env_float(
+        "LYING_DURATION_SECONDS",
+        30
+    )
+    LYING_MAX_SPEED_THRESHOLD = _env_float(
+        "LYING_MAX_SPEED_THRESHOLD",
+        12
+    )
+
     ALERT_RESOLVE_AFTER_SECONDS = _env_float(
         "ALERT_RESOLVE_AFTER_SECONDS",
         3
     )
+    AI_QUALITY_WINDOW_DAYS = _env_int(
+        "AI_QUALITY_WINDOW_DAYS",
+        30
+    )
+    AI_QUALITY_MIN_LABELED_ALERTS = _env_int(
+        "AI_QUALITY_MIN_LABELED_ALERTS",
+        20
+    )
+    AI_QUALITY_TARGET_PRECISION = _env_float(
+        "AI_QUALITY_TARGET_PRECISION",
+        0.9
+    )
+    AI_QUALITY_TARGET_REVIEW_COVERAGE = _env_float(
+        "AI_QUALITY_TARGET_REVIEW_COVERAGE",
+        0.8
+    )
 
-    AUTH_ENABLED = _env_bool("AUTH_ENABLED", False)
+    METRICS_ENABLED = _env_bool("METRICS_ENABLED", True)
+    METRICS_TOKEN = os.getenv("METRICS_TOKEN", "").strip()
+
+    AUTH_ENABLED = _env_bool("AUTH_ENABLED", True)
     AUTH_USERNAME = os.getenv("AUTH_USERNAME", "admin")
     AUTH_PASSWORD = os.getenv(
         "AUTH_PASSWORD",
-        "change-this-password"
+        "123456"
     )
     AUTH_SECRET = os.getenv(
         "AUTH_SECRET",
         "development-secret-change-before-production"
+    )
+    AUTH_REGISTRATION_CODE = os.getenv(
+        "AUTH_REGISTRATION_CODE",
+        ""
+    )
+    AUTH_PUBLIC_REGISTRATION = _env_bool(
+        "AUTH_PUBLIC_REGISTRATION",
+        ENVIRONMENT != "production"
+    )
+    AUTH_DEFAULT_CAMERA_ACCESS = _env_string_list(
+        "AUTH_DEFAULT_CAMERA_ACCESS",
+        ["*"] if ENVIRONMENT != "production" else []
     )
     AUTH_SESSION_SECONDS = _env_int(
         "AUTH_SESSION_SECONDS",
@@ -193,3 +314,83 @@ class AppSettings:
         "AUTH_RATE_LIMIT_WINDOW_SECONDS",
         300
     )
+    TRUST_PROXY_HEADERS = _env_bool(
+        "TRUST_PROXY_HEADERS",
+        False
+    )
+
+    FIREBASE_API_KEY = os.getenv("FIREBASE_API_KEY", "").strip()
+    FIREBASE_AUTH_DOMAIN = os.getenv(
+        "FIREBASE_AUTH_DOMAIN",
+        ""
+    ).strip()
+    FIREBASE_PROJECT_ID = os.getenv(
+        "FIREBASE_PROJECT_ID",
+        ""
+    ).strip()
+    FIREBASE_AUTH_PROXY_TARGET = os.getenv(
+        "FIREBASE_AUTH_PROXY_TARGET",
+        (
+            f"https://{FIREBASE_PROJECT_ID}.firebaseapp.com"
+            if FIREBASE_PROJECT_ID
+            else ""
+        )
+    ).strip().rstrip("/")
+    FIREBASE_APP_ID = os.getenv("FIREBASE_APP_ID", "").strip()
+    FIREBASE_MESSAGING_SENDER_ID = os.getenv(
+        "FIREBASE_MESSAGING_SENDER_ID",
+        ""
+    ).strip()
+    FIREBASE_WEB_SDK_VERSION = os.getenv(
+        "FIREBASE_WEB_SDK_VERSION",
+        "12.15.0"
+    ).strip()
+
+    NOTIFICATION_ENABLED = _env_bool(
+        "NOTIFICATION_ENABLED",
+        True
+    )
+    NOTIFICATION_REQUEST_TIMEOUT_SECONDS = _env_float(
+        "NOTIFICATION_REQUEST_TIMEOUT_SECONDS",
+        10
+    )
+    NOTIFICATION_MAX_ATTEMPTS = _env_int(
+        "NOTIFICATION_MAX_ATTEMPTS",
+        4
+    )
+    NOTIFICATION_RETRY_BASE_SECONDS = _env_float(
+        "NOTIFICATION_RETRY_BASE_SECONDS",
+        5
+    )
+    NOTIFICATION_RETRY_MAX_SECONDS = _env_float(
+        "NOTIFICATION_RETRY_MAX_SECONDS",
+        300
+    )
+    NOTIFICATION_POLL_SECONDS = _env_float(
+        "NOTIFICATION_POLL_SECONDS",
+        1
+    )
+    PUBLIC_BASE_URL = os.getenv(
+        "PUBLIC_BASE_URL",
+        ""
+    ).strip().rstrip("/")
+    TELEGRAM_BOT_TOKEN = os.getenv(
+        "TELEGRAM_BOT_TOKEN",
+        ""
+    ).strip()
+    TWILIO_ACCOUNT_SID = os.getenv(
+        "TWILIO_ACCOUNT_SID",
+        ""
+    ).strip()
+    TWILIO_AUTH_TOKEN = os.getenv(
+        "TWILIO_AUTH_TOKEN",
+        ""
+    ).strip()
+    TWILIO_FROM_NUMBER = os.getenv(
+        "TWILIO_FROM_NUMBER",
+        ""
+    ).strip()
+    ZALO_OA_ACCESS_TOKEN = os.getenv(
+        "ZALO_OA_ACCESS_TOKEN",
+        ""
+    ).strip()

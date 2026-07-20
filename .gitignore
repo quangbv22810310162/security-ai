@@ -2,12 +2,16 @@
 .venv/
 __pycache__/
 *.pyc
+.coverage
+htmlcov/
 
 # VS Code
 .vscode/
 
 # Environment
 .env
+secrets/
+*firebase*service*account*.json
 
 # AI Models
 models/
@@ -32,6 +36,8 @@ Thumbs.db
 
 # Node
 node_modules/
+playwright-report/
+test-results/
 
 # Build
 dist/

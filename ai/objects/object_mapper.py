@@ -9,6 +9,8 @@ class ObjectMapper:
         1: ObjectType.BICYCLE,
         2: ObjectType.CAR,
         3: ObjectType.MOTORBIKE,
+        5: ObjectType.BUS,
+        7: ObjectType.TRUCK,
 
         15: ObjectType.CAT,
         16: ObjectType.DOG,

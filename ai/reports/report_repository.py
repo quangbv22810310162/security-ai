@@ -60,6 +60,15 @@ class ReportRepository:
         with self.database.engine.connect() as connection:
             return connection.execute(statement).fetchone()
 
+    def get_camera_id(self, report_id):
+        table = self.database.incident_reports
+        statement = select(table.c.camera_id).where(
+            table.c.id == report_id
+        )
+
+        with self.database.engine.connect() as connection:
+            return connection.execute(statement).scalar_one_or_none()
+
     def count_by_risk(self, camera_id=None):
         table = self.database.incident_reports
         statement = select(

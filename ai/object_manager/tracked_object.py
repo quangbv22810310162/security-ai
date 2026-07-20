@@ -30,3 +30,9 @@ class TrackedObject:
 
     in_restricted_zone: bool = False
     is_loitering: bool = False
+    bbox: Tuple[float, float, float, float] = (
+        0.0,
+        0.0,
+        0.0,
+        0.0
+    )

@@ -20,12 +20,16 @@ class Detector:
 
         self.model = self.__class__.shared_model
 
-    def detect(self, frame):
+    def detect(self, frame, confidence=None):
         with self.inference_lock:
             return self.model(
                 frame,
                 imgsz=AppSettings.IMAGE_SIZE,
-                conf=AppSettings.CONFIDENCE,
+                conf=(
+                    AppSettings.CONFIDENCE
+                    if confidence is None
+                    else confidence
+                ),
                 iou=AppSettings.IOU,
                 classes=AppSettings.DETECT_CLASSES,
                 verbose=False

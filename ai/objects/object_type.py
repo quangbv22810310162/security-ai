@@ -11,6 +11,8 @@ class ObjectType(Enum):
     CAR = "car"
     MOTORBIKE = "motorbike"
     BICYCLE = "bicycle"
+    BUS = "bus"
+    TRUCK = "truck"
     VEHICLE = "vehicle"
 
     BACKPACK = "backpack"

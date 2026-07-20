@@ -34,9 +34,11 @@ class OllamaClient(BaseLLM):
 
             return data.get("response", "No response from Ollama.")
 
-        except Exception as e:
-            print(f"[LLM] Ollama failed: {e}")
-            return f"Ollama error: {e}"
+        except Exception as error:
+            print(f"[LLM] Ollama failed: {error}")
+            raise RuntimeError(
+                "Ollama is unavailable."
+            ) from error
 
     def _options(self, mode: LLMMode):
         if mode == LLMMode.SHORT:

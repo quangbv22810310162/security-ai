@@ -1,0 +1,10 @@
+coverage
+fastapi
+httpx>=0.28,<1
+numpy
+opencv-python-headless
+pydantic
+python-dotenv
+requests
+sqlalchemy
+uvicorn

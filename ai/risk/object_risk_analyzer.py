@@ -11,8 +11,27 @@ class ObjectRiskAnalyzer:
         reason = "No risk"
 
         if behavior_state.object_type == ObjectType.PERSON:
+            action = getattr(behavior_state, "action", "normal")
+            action_duration = getattr(
+                behavior_state,
+                "action_duration",
+                0.0
+            )
 
-            if behavior_state.in_restricted_zone:
+            if action == "lying_still":
+                risk_level = RiskLevel.CRITICAL
+                score = 0.98
+                reason = (
+                    "Person is lying still for "
+                    f"{action_duration:.1f} seconds"
+                )
+
+            elif action == "fall_detected":
+                risk_level = RiskLevel.HIGH
+                score = 0.9
+                reason = "Person fall detected"
+
+            elif behavior_state.in_restricted_zone:
                 risk_level = RiskLevel.HIGH
                 score = 0.8
                 reason = "Person entered restricted zone"

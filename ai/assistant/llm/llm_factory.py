@@ -7,26 +7,21 @@ from assistant.llm.gemini_client import GeminiClient
 
 class AutoLLMClient:
 
-    def __init__(self):
-        self.openai = OpenAIClient()
-        self.gemini = GeminiClient()
-        self.ollama = OllamaClient()
-
     def generate(self, prompt: str, mode: LLMMode = LLMMode.SHORT) -> str:
-        try:
-            print("[LLM] Trying OpenAI...")
-            return self.openai.generate(prompt, mode)
-        except Exception as e:
-            print(f"[LLM] OpenAI failed: {e}")
+        providers = [
+            ("OpenAI", OpenAIClient),
+            ("Gemini", GeminiClient),
+            ("Ollama", OllamaClient)
+        ]
 
-        try:
-            print("[LLM] Trying Gemini...")
-            return self.gemini.generate(prompt, mode)
-        except Exception as e:
-            print(f"[LLM] Gemini failed: {e}")
+        for name, client_class in providers:
+            try:
+                print(f"[LLM] Trying {name}...")
+                return client_class().generate(prompt, mode)
+            except Exception as error:
+                print(f"[LLM] {name} failed: {error}")
 
-        print("[LLM] Switching to Ollama...")
-        return self.ollama.generate(prompt, mode)
+        raise RuntimeError("No AI assistant provider is available.")
 
 
 class LLMFactory:
