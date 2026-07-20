@@ -37,6 +37,9 @@ class ObjectManager:
             class_id = int(class_id)
             confidence = float(confidence)
 
+            if tracker_id < 0:
+                continue
+
             object_type = ObjectMapper.map_coco(class_id)
 
             object_key = f"{object_type.value}_{tracker_id}"

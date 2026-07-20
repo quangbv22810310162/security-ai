@@ -55,6 +55,13 @@ class EvaluationTests(unittest.TestCase):
     def test_manifest_and_video_evaluator_support_injected_pipeline(self):
         manifest = load_manifest(self.manifest_path)
         self.assertEqual(manifest["scenarios"][0]["id"], "synthetic-running")
+        self.assertEqual(
+            manifest["scenarios"][0]["thresholds"]["confidence"],
+            0.5
+        )
+        self.assertFalse(
+            manifest["scenarios"][0]["thresholds"]["pose_enabled"]
+        )
         evaluator = VideoEvaluator(
             pipeline_factory=lambda scenario, events: _FakePipeline(),
             capture_factory=lambda path: _FakeCapture()

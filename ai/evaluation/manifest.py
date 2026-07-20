@@ -24,6 +24,11 @@ def load_manifest(path):
     monitored_events = set(
         data.get("monitored_events") or DEFAULT_MONITORED_EVENTS
     )
+    default_thresholds = data.get("default_thresholds", {})
+
+    if not isinstance(default_thresholds, dict):
+        raise ValueError("default_thresholds must be an object.")
+
     normalized = []
     scenario_ids = set()
 
@@ -67,7 +72,10 @@ def load_manifest(path):
                     scenario.get("camera_id", scenario_id)
                 ),
                 "zone": scenario.get("zone", []),
-                "thresholds": scenario.get("thresholds", {}),
+                "thresholds": {
+                    **default_thresholds,
+                    **scenario.get("thresholds", {})
+                },
                 "expected": expected
             }
         )

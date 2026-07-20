@@ -41,6 +41,9 @@ class PipelineServiceTests(unittest.TestCase):
         self.assertGreater(second_objects[0].speed, 0)
         self.assertEqual(second_objects[0].duration, 1)
 
+        invalid = self._detections([0, 0, 10, 10], tracker_id=-1)
+        self.assertEqual(manager.update(invalid), [])
+
     def test_event_service_maps_security_scenarios(self):
         states = [
             self._state(
@@ -129,10 +132,10 @@ class PipelineServiceTests(unittest.TestCase):
         )
 
     @staticmethod
-    def _detections(xyxy):
+    def _detections(xyxy, tracker_id=1):
         return SimpleNamespace(
             xyxy=np.array([xyxy], dtype=float),
-            tracker_id=np.array([1]),
+            tracker_id=np.array([tracker_id]),
             class_id=np.array([0]),
             confidence=np.array([0.9])
         )

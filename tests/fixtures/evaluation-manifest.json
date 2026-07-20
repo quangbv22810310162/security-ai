@@ -1,5 +1,9 @@
 {
   "monitored_events": ["person_running"],
+  "default_thresholds": {
+    "confidence": 0.25,
+    "pose_enabled": false
+  },
   "scenarios": [
     {
       "id": "synthetic-running",

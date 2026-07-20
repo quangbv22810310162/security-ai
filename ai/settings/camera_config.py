@@ -27,6 +27,7 @@ class CameraConfig:
     fall_alert_hold_seconds: float
     lying_duration_seconds: float
     lying_max_speed_threshold: float
+    lying_motion_grace_seconds: float
 
 
 def _number(item, key, default, minimum, maximum=None):
@@ -132,6 +133,12 @@ def _camera_config(camera_id, name, source, item=None):
             item,
             "lying_max_speed_threshold",
             AppSettings.LYING_MAX_SPEED_THRESHOLD,
+            0
+        ),
+        lying_motion_grace_seconds=_number(
+            item,
+            "lying_motion_grace_seconds",
+            AppSettings.LYING_MOTION_GRACE_SECONDS,
             0
         )
     )

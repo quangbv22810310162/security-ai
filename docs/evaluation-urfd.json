@@ -1,0 +1,147 @@
+{
+  "monitored_events": [
+    "person_fall_detected",
+    "person_lying_still"
+  ],
+  "default_thresholds": {
+    "confidence": 0.15,
+    "pose_enabled": true,
+    "fall_aspect_ratio_threshold": 0.9,
+    "fall_torso_angle_threshold": 50,
+    "fall_vertical_speed_threshold": 0.12,
+    "fall_confirmation_seconds": 0.2,
+    "fall_drop_window_seconds": 2,
+    "fall_alert_hold_seconds": 2,
+    "lying_duration_seconds": 0.4,
+    "lying_max_speed_threshold": 35,
+    "lying_motion_grace_seconds": 0.5,
+    "evaluation_event_cooldown_seconds": 3
+  },
+  "scenarios": [
+    {
+      "id": "urfd-fall-01",
+      "video": "../datasets/evaluation/videos/urfd/rgb/fall-01-cam0.mp4",
+      "camera_id": "urfd-fall-01",
+      "expected": [
+        {
+          "event": "person_fall_detected",
+          "start_second": 3.0,
+          "end_second": 4.2,
+          "risk": "high"
+        },
+        {
+          "event": "person_lying_still",
+          "start_second": 3.8,
+          "end_second": 5.3,
+          "risk": "critical"
+        }
+      ]
+    },
+    {
+      "id": "urfd-fall-02",
+      "video": "../datasets/evaluation/videos/urfd/rgb/fall-02-cam0.mp4",
+      "camera_id": "urfd-fall-02",
+      "expected": [
+        {
+          "event": "person_fall_detected",
+          "start_second": 1.5,
+          "end_second": 2.7,
+          "risk": "high"
+        },
+        {
+          "event": "person_lying_still",
+          "start_second": 2.3,
+          "end_second": 3.65,
+          "risk": "critical"
+        }
+      ]
+    },
+    {
+      "id": "urfd-fall-03",
+      "video": "../datasets/evaluation/videos/urfd/rgb/fall-03-cam0.mp4",
+      "camera_id": "urfd-fall-03",
+      "expected": [
+        {
+          "event": "person_fall_detected",
+          "start_second": 5.2,
+          "end_second": 6.5,
+          "risk": "high"
+        },
+        {
+          "event": "person_lying_still",
+          "start_second": 6.1,
+          "end_second": 7.15,
+          "risk": "critical"
+        }
+      ]
+    },
+    {
+      "id": "urfd-fall-04",
+      "video": "../datasets/evaluation/videos/urfd/rgb/fall-04-cam0.mp4",
+      "camera_id": "urfd-fall-04",
+      "expected": [
+        {
+          "event": "person_fall_detected",
+          "start_second": 0.5,
+          "end_second": 1.6,
+          "risk": "high"
+        },
+        {
+          "event": "person_lying_still",
+          "start_second": 1.3,
+          "end_second": 3.15,
+          "risk": "critical"
+        }
+      ]
+    },
+    {
+      "id": "urfd-fall-05",
+      "video": "../datasets/evaluation/videos/urfd/rgb/fall-05-cam0.mp4",
+      "camera_id": "urfd-fall-05",
+      "expected": [
+        {
+          "event": "person_fall_detected",
+          "start_second": 2.7,
+          "end_second": 4.0,
+          "risk": "high"
+        },
+        {
+          "event": "person_lying_still",
+          "start_second": 3.6,
+          "end_second": 5.0,
+          "risk": "critical"
+        }
+      ]
+    },
+    {
+      "id": "urfd-adl-01",
+      "video": "../datasets/evaluation/videos/urfd/rgb/adl-01-cam0.mp4",
+      "camera_id": "urfd-adl-01",
+      "expected": []
+    },
+    {
+      "id": "urfd-adl-02",
+      "video": "../datasets/evaluation/videos/urfd/rgb/adl-02-cam0.mp4",
+      "camera_id": "urfd-adl-02",
+      "expected": []
+    },
+    {
+      "id": "urfd-adl-03",
+      "video": "../datasets/evaluation/videos/urfd/rgb/adl-03-cam0.mp4",
+      "camera_id": "urfd-adl-03",
+      "expected": []
+    },
+    {
+      "id": "urfd-adl-04",
+      "video": "../datasets/evaluation/videos/urfd/rgb/adl-04-cam0.mp4",
+      "camera_id": "urfd-adl-04",
+      "expected": []
+    },
+    {
+      "id": "urfd-adl-05",
+      "video": "../datasets/evaluation/videos/urfd/rgb/adl-05-cam0.mp4",
+      "camera_id": "urfd-adl-05",
+      "expected": []
+    }
+  ]
+}

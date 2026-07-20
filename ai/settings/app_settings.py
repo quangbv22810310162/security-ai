@@ -247,6 +247,10 @@ class AppSettings:
         "LYING_MAX_SPEED_THRESHOLD",
         12
     )
+    LYING_MOTION_GRACE_SECONDS = _env_float(
+        "LYING_MOTION_GRACE_SECONDS",
+        0.5
+    )
 
     ALERT_RESOLVE_AFTER_SECONDS = _env_float(
         "ALERT_RESOLVE_AFTER_SECONDS",

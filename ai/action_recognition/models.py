@@ -33,5 +33,7 @@ class TemporalActionState:
     last_center_y: float | None = None
     last_seen_at: float | None = None
     horizontal_since: float | None = None
+    stationary_since: float | None = None
+    last_stationary_at: float | None = None
     drop_detected_until: float = 0.0
     fall_latched_until: float = 0.0

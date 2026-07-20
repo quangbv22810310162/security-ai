@@ -98,6 +98,12 @@ class EvaluationPipeline:
                     "lying_max_speed_threshold",
                     AppSettings.LYING_MAX_SPEED_THRESHOLD
                 )
+            ),
+            lying_motion_grace_seconds=float(
+                thresholds.get(
+                    "lying_motion_grace_seconds",
+                    AppSettings.LYING_MOTION_GRACE_SECONDS
+                )
             )
         )
         zone_provider = _EvaluationZoneProvider(camera_id, zone)
@@ -122,6 +128,10 @@ class EvaluationPipeline:
         self.events = EventService()
         self.monitored_events = set(monitored_events)
         self.previous_event_by_tracker = {}
+        self.last_emitted_at_by_tracker_event = {}
+        self.event_cooldown_seconds = float(
+            thresholds.get("evaluation_event_cooldown_seconds", 3)
+        )
 
     def process(self, frame, timestamp):
         detections = self.inference.run(frame)
@@ -162,6 +172,19 @@ class EvaluationPipeline:
             if self.previous_event_by_tracker.get(tracker_id) == event_name:
                 continue
 
+            event_key = (tracker_id, event_name)
+            last_emitted_at = self.last_emitted_at_by_tracker_event.get(
+                event_key
+            )
+
+            if (
+                last_emitted_at is not None
+                and timestamp - last_emitted_at
+                < self.event_cooldown_seconds
+            ):
+                self.previous_event_by_tracker[tracker_id] = event_name
+                continue
+
             observations.append(
                 {
                     "event": event_name,
@@ -170,6 +193,7 @@ class EvaluationPipeline:
                     "tracker_id": tracker_id
                 }
             )
+            self.last_emitted_at_by_tracker_event[event_key] = timestamp
             self.previous_event_by_tracker[tracker_id] = event_name
 
         for tracker_id in set(self.previous_event_by_tracker) - active_trackers:

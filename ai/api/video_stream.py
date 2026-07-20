@@ -223,6 +223,11 @@ class VideoStream:
                 self.camera_config,
                 "lying_duration_seconds",
                 AppSettings.LYING_DURATION_SECONDS
+            ),
+            "lying_motion_grace_seconds": getattr(
+                self.camera_config,
+                "lying_motion_grace_seconds",
+                AppSettings.LYING_MOTION_GRACE_SECONDS
             )
         }
         result["pose"] = {

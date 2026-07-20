@@ -31,7 +31,8 @@ class ActionRecognitionTests(unittest.TestCase):
             fall_drop_window_seconds=2.5,
             fall_alert_hold_seconds=3,
             lying_duration_seconds=3,
-            lying_max_speed_threshold=12
+            lying_max_speed_threshold=12,
+            lying_motion_grace_seconds=0.5
         )
 
     def test_bbox_motion_confirms_fall_then_lying_still(self):
@@ -101,6 +102,101 @@ class ActionRecognitionTests(unittest.TestCase):
             fallen.action_evidence["torso_angle_degrees"],
             80
         )
+
+    def test_bending_over_is_not_classified_as_fall(self):
+        service = ActionRecognitionService(self.thresholds)
+
+        service.process(
+            [self._state((70, 20, 130, 180), (100, 100))],
+            frame_shape=(400, 300, 3),
+            now=0
+        )
+        bent = service.process(
+            [self._state((70, 100, 150, 280), (110, 190))],
+            [self._bending_pose()],
+            (400, 300, 3),
+            now=0.5
+        )[0]
+        confirmed = service.process(
+            [self._state((70, 100, 150, 280), (110, 190))],
+            [self._bending_pose()],
+            (400, 300, 3),
+            now=1
+        )[0]
+
+        self.assertEqual(bent.action, "normal")
+        self.assertEqual(confirmed.action, "normal")
+        self.assertGreater(
+            confirmed.action_evidence["torso_angle_degrees"],
+            80
+        )
+        self.assertLess(
+            confirmed.action_evidence["body_angle_degrees"],
+            30
+        )
+
+    def test_lying_uses_current_stationary_period(self):
+        service = ActionRecognitionService(self.thresholds)
+        falling = self._state((20, 190, 180, 250), (100, 220))
+        falling.speed = 100
+        falling.avg_speed = 100
+        still = self._state((20, 190, 180, 250), (100, 220))
+        still.speed = 0
+        still.avg_speed = 100
+
+        service.process(
+            [self._state((40, 20, 80, 180), (60, 100))],
+            frame_shape=(400, 300, 3),
+            now=0
+        )
+        service.process(
+            [falling],
+            frame_shape=(400, 300, 3),
+            now=0.5
+        )
+        service.process(
+            [still],
+            frame_shape=(400, 300, 3),
+            now=1
+        )
+        lying = service.process(
+            [still],
+            frame_shape=(400, 300, 3),
+            now=4
+        )[0]
+
+        self.assertEqual(lying.action, "lying_still")
+
+    def test_lying_tolerates_brief_detection_jitter(self):
+        thresholds = SimpleNamespace(
+            **{
+                **vars(self.thresholds),
+                "lying_duration_seconds": 0.4,
+                "lying_motion_grace_seconds": 0.3
+            }
+        )
+        service = ActionRecognitionService(thresholds)
+        horizontal = self._state((20, 190, 180, 250), (100, 220))
+        jitter = self._state((20, 190, 180, 250), (100, 220))
+        jitter.speed = 80
+
+        service.process(
+            [horizontal],
+            frame_shape=(400, 300, 3),
+            now=1
+        )
+        service.process(
+            [jitter],
+            frame_shape=(400, 300, 3),
+            now=1.2
+        )
+        lying = service.process(
+            [horizontal],
+            frame_shape=(400, 300, 3),
+            now=1.4
+        )[0]
+
+        self.assertEqual(lying.action, "lying_still")
 
     def test_pose_estimator_matches_pose_to_tracker_by_iou(self):
         keypoints = np.zeros((1, 17, 3), dtype=float)
@@ -200,6 +296,7 @@ class ActionRecognitionTests(unittest.TestCase):
             object_type=ObjectType.PERSON,
             bbox=bbox,
             center=center,
+            speed=0.0,
             avg_speed=0.0,
             status="normal"
         )
@@ -215,6 +312,22 @@ class ActionRecognitionTests(unittest.TestCase):
                 "right_shoulder": PoseKeypoint(90, 210, 0.9),
                 "left_hip": PoseKeypoint(170, 195, 0.9),
                 "right_hip": PoseKeypoint(170, 215, 0.9)
+            }
+        )
+
+    @staticmethod
+    def _bending_pose():
+        return PoseObservation(
+            tracker_id=1,
+            bbox=(70, 100, 150, 280),
+            confidence=0.9,
+            keypoints={
+                "left_shoulder": PoseKeypoint(80, 140, 0.9),
+                "right_shoulder": PoseKeypoint(80, 160, 0.9),
+                "left_hip": PoseKeypoint(150, 140, 0.9),
+                "right_hip": PoseKeypoint(150, 160, 0.9),
+                "left_ankle": PoseKeypoint(100, 260, 0.9),
+                "right_ankle": PoseKeypoint(120, 260, 0.9)
             }
         )
 

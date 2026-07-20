@@ -54,6 +54,14 @@ class FallAnalyzer:
             "lying_max_speed_threshold",
             AppSettings.LYING_MAX_SPEED_THRESHOLD
         )
+        self.lying_motion_grace_seconds = max(
+            0.0,
+            getattr(
+                thresholds,
+                "lying_motion_grace_seconds",
+                AppSettings.LYING_MOTION_GRACE_SECONDS
+            )
+        )
 
     def analyze(
         self,
@@ -65,6 +73,7 @@ class FallAnalyzer:
     ) -> ActionState:
         bbox_ratio = self._bbox_aspect_ratio(behavior_state.bbox)
         torso_angle = self._torso_angle(pose)
+        body_angle = self._body_angle(pose)
         vertical_speed = self._vertical_speed(
             behavior_state.center[1],
             temporal_state,
@@ -73,11 +82,19 @@ class FallAnalyzer:
         )
         bbox_horizontal = bbox_ratio >= self.aspect_ratio_threshold
         pose_horizontal = (
-            torso_angle is not None
-            and torso_angle >= self.torso_angle_threshold
+            body_angle is not None
+            and body_angle >= self.torso_angle_threshold
         )
         horizontal = bbox_horizontal or pose_horizontal
         rapid_drop = vertical_speed >= self.vertical_speed_threshold
+        motion_speed = float(
+            getattr(
+                behavior_state,
+                "speed",
+                behavior_state.avg_speed
+            )
+        )
+        stationary = motion_speed <= self.lying_max_speed_threshold
 
         if rapid_drop:
             temporal_state.drop_detected_until = (
@@ -89,10 +106,29 @@ class FallAnalyzer:
                 temporal_state.horizontal_since = now
         else:
             temporal_state.horizontal_since = None
+            temporal_state.stationary_since = None
+            temporal_state.last_stationary_at = None
+
+        if horizontal and stationary:
+            if temporal_state.stationary_since is None:
+                temporal_state.stationary_since = now
+            temporal_state.last_stationary_at = now
+        elif (
+            not horizontal
+            or temporal_state.last_stationary_at is None
+            or now - temporal_state.last_stationary_at
+            > self.lying_motion_grace_seconds
+        ):
+            temporal_state.stationary_since = None
 
         horizontal_duration = (
             now - temporal_state.horizontal_since
             if temporal_state.horizontal_since is not None
+            else 0.0
+        )
+        stationary_duration = (
+            now - temporal_state.stationary_since
+            if temporal_state.stationary_since is not None
             else 0.0
         )
         shape_confidence = max(
@@ -101,7 +137,7 @@ class FallAnalyzer:
                 self.aspect_ratio_threshold
             ) if bbox_horizontal else 0.0,
             self._threshold_confidence(
-                torso_angle,
+                body_angle,
                 self.torso_angle_threshold
             ) if pose_horizontal else 0.0
         )
@@ -116,7 +152,7 @@ class FallAnalyzer:
         fall_confirmed = (
             horizontal
             and recent_drop
-            and horizontal_duration >= self.confirmation_seconds
+            and horizontal_duration + 1e-9 >= self.confirmation_seconds
         )
 
         if fall_confirmed:
@@ -126,8 +162,8 @@ class FallAnalyzer:
 
         if (
             horizontal
-            and horizontal_duration >= self.lying_duration_seconds
-            and behavior_state.avg_speed <= self.lying_max_speed_threshold
+            and stationary_duration + 1e-9
+            >= self.lying_duration_seconds
         ):
             action = "lying_still"
             confidence = min(
@@ -135,7 +171,7 @@ class FallAnalyzer:
                 (shape_confidence * 0.7)
                 + min(
                     1.0,
-                    horizontal_duration / self.lying_duration_seconds
+                    stationary_duration / self.lying_duration_seconds
                 ) * 0.3
             )
         elif fall_confirmed or (
@@ -165,7 +201,12 @@ class FallAnalyzer:
             tracker_id=behavior_state.tracker_id,
             action=action,
             confidence=round(confidence, 4),
-            duration=round(horizontal_duration, 3),
+            duration=round(
+                stationary_duration
+                if action == "lying_still"
+                else horizontal_duration,
+                3
+            ),
             pose_available=pose is not None,
             evidence={
                 "bbox_aspect_ratio": round(bbox_ratio, 4),
@@ -174,12 +215,18 @@ class FallAnalyzer:
                     if torso_angle is not None
                     else None
                 ),
+                "body_angle_degrees": (
+                    round(body_angle, 2)
+                    if body_angle is not None
+                    else None
+                ),
                 "vertical_speed_frame_heights_per_second": round(
                     vertical_speed,
                     4
                 ),
                 "horizontal": horizontal,
-                "rapid_drop": rapid_drop
+                "rapid_drop": rapid_drop,
+                "stationary": stationary
             }
         )
 
@@ -220,30 +267,74 @@ class FallAnalyzer:
             "right_hip"
         )
 
-        if shoulders is None or hips is None:
+        return FallAnalyzer._segment_angle(
+            shoulders,
+            hips
+        )
+
+    @staticmethod
+    def _body_angle(pose):
+        if pose is None:
             return None
 
-        delta_x = hips[0] - shoulders[0]
-        delta_y = hips[1] - shoulders[1]
-
-        if abs(delta_x) + abs(delta_y) < 1e-6:
-            return None
-
-        return math.degrees(
-            math.atan2(abs(delta_x), abs(delta_y))
+        shoulders = FallAnalyzer._midpoint(
+            pose,
+            "left_shoulder",
+            "right_shoulder"
+        )
+        lower_body = (
+            FallAnalyzer._midpoint(
+                pose,
+                "left_ankle",
+                "right_ankle"
+            )
+            or FallAnalyzer._midpoint(
+                pose,
+                "left_knee",
+                "right_knee"
+            )
+            or FallAnalyzer._midpoint(
+                pose,
+                "left_hip",
+                "right_hip"
+            )
+        )
+        return FallAnalyzer._segment_angle(
+            shoulders,
+            lower_body
         )
 
     @staticmethod
     def _midpoint(pose, left_name, right_name):
         left = pose.keypoints.get(left_name)
         right = pose.keypoints.get(right_name)
+        points = [
+            point
+            for point in (left, right)
+            if point is not None
+        ]
 
-        if left is None or right is None:
+        if not points:
             return None
 
         return (
-            (left.x + right.x) / 2,
-            (left.y + right.y) / 2
+            sum(point.x for point in points) / len(points),
+            sum(point.y for point in points) / len(points)
+        )
+
+    @staticmethod
+    def _segment_angle(first, second):
+        if first is None or second is None:
+            return None
+
+        delta_x = second[0] - first[0]
+        delta_y = second[1] - first[1]
+
+        if abs(delta_x) + abs(delta_y) < 1e-6:
+            return None
+
+        return math.degrees(
+            math.atan2(abs(delta_x), abs(delta_y))
         )
 
     @staticmethod

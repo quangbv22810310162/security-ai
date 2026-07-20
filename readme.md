@@ -91,6 +91,7 @@ POSE_MODEL_PATH=yolo11n-pose.pt
 POSE_INTERVAL_FRAMES=2
 FALL_CONFIRMATION_SECONDS=0.4
 LYING_DURATION_SECONDS=30
+LYING_MOTION_GRACE_SECONDS=0.5
 ```
 
 `yolo11n-pose.pt` nhẹ và phù hợp demo/edge hơn SlowFast hoặc Video Swin. Đổi lại, baseline chỉ nhận diện tốt hai hành vi té ngã/nằm bất động; đánh nhau, leo rào và hành động phức tạp vẫn cần dataset video gán nhãn cùng model temporal chuyên biệt. Lần chạy đầu, Ultralytics có thể tải model pose nếu file chưa có. Khi deploy offline, tải model trước và đặt đường dẫn cục bộ trong `POSE_MODEL_PATH`.
@@ -126,6 +127,16 @@ cd ai
 Đổi thành `--duration-hours 24` cho bài test một ngày hoặc thêm `--camera-id front-gate` để chỉ test một camera. Công cụ ghi checkpoint CSV mỗi phút và báo cáo JSON vào `exports/soak-tests`, gồm success rate, chuỗi lỗi liên tiếp dài nhất và số lần reconnect. Đây là công cụ để chạy trên phần cứng thật; phiên phát triển tự động chỉ kiểm thử logic runner, không giả vờ đã hoàn thành bài test 8-24 giờ.
 
 ## Đánh giá độ chính xác AI
+
+URFD tải từ cột `Video` là ảnh ghép depth + RGB. Chuẩn hóa 10 video đã tải thành RGB-only trước khi đánh giá:
+
+```powershell
+cd ai
+..\.venv\Scripts\python.exe -m tools.prepare_urfd --source-directory ..\datasets\evaluation\videos\urfd --output-directory ..\datasets\evaluation\videos\urfd\rgb
+..\.venv\Scripts\python.exe -m tools.evaluate_dataset --manifest ..\docs\evaluation-urfd.json --sample-fps 5 --tolerance-seconds 0.5
+```
+
+Kết quả calibration và giới hạn diễn giải được ghi tại `docs/urfd-evaluation.md`.
 
 Sao chép `docs/evaluation-manifest.example.json`, sửa đường dẫn video, polygon, threshold và khoảng thời gian kỳ vọng. Sau đó chạy đúng pipeline YOLO → ByteTrack → Behavior → Pose/Temporal Action → Risk:
 

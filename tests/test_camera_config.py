@@ -27,7 +27,8 @@ class CameraConfigTests(unittest.TestCase):
                 "loitering_seconds": 30,
                 "fall_aspect_ratio_threshold": 1.25,
                 "fall_confirmation_seconds": 0.7,
-                "lying_duration_seconds": 25
+                "lying_duration_seconds": 25,
+                "lying_motion_grace_seconds": 0.8
             }
         ]
 
@@ -46,6 +47,7 @@ class CameraConfigTests(unittest.TestCase):
         self.assertEqual(config.fall_aspect_ratio_threshold, 1.25)
         self.assertEqual(config.fall_confirmation_seconds, 0.7)
         self.assertEqual(config.lying_duration_seconds, 25)
+        self.assertEqual(config.lying_motion_grace_seconds, 0.8)
 
     def test_invalid_camera_confidence_is_rejected(self):
         configs = [
