@@ -1,4 +1,4 @@
-const CACHE_NAME = "security-ai-shell-v20";
+const CACHE_NAME = "security-ai-shell-v21";
 const APP_SHELL = [
   "/dashboard",
   "/manifest.webmanifest",

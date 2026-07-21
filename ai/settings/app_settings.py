@@ -143,6 +143,10 @@ class AppSettings:
     )
     CAMERA_LOOP_FILE = _env_bool("CAMERA_LOOP_FILE", True)
     CAMERA_USE_FFMPEG = _env_bool("CAMERA_USE_FFMPEG", True)
+    CAMERA_WEBCAM_BACKEND = os.getenv(
+        "CAMERA_WEBCAM_BACKEND",
+        "auto"
+    ).strip().lower()
     CAMERA_RTSP_TRANSPORT = os.getenv(
         "CAMERA_RTSP_TRANSPORT",
         "tcp"

@@ -70,19 +70,19 @@ class APIRBACIntegrationTests(unittest.IsolatedAsyncioTestCase):
         async with (
             httpx.AsyncClient(
                 transport=transport,
-                base_url="http://test"
+                base_url="https://test"
             ) as anonymous,
             httpx.AsyncClient(
                 transport=transport,
-                base_url="http://test"
+                base_url="https://test"
             ) as admin,
             httpx.AsyncClient(
                 transport=transport,
-                base_url="http://test"
+                base_url="https://test"
             ) as operator,
             httpx.AsyncClient(
                 transport=transport,
-                base_url="http://test"
+                base_url="https://test"
             ) as viewer
         ):
             response = await anonymous.get("/cameras")

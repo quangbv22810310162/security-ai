@@ -431,6 +431,23 @@ docker compose down
 
 Không dùng `docker compose down -v` nếu muốn giữ dữ liệu PostgreSQL.
 
+## Đưa web lên Internet miễn phí
+
+Với đồ án chạy webcam trên máy Windows, phương án khuyến nghị là giữ FastAPI tại `127.0.0.1:8000` và dùng Cloudflare Tunnel để cấp domain HTTPS. Cách này không cần VPS, IP tĩnh, mở port router hoặc công khai RTSP.
+
+```powershell
+.\scripts\start_public_backend.ps1
+```
+
+Trong PowerShell thứ hai, kiểm tra cài đặt hoặc tạo URL thử nghiệm ngẫu nhiên:
+
+```powershell
+.\scripts\cloudflare_tunnel.ps1 -Mode check
+.\scripts\cloudflare_tunnel.ps1 -Mode quick
+```
+
+Quy trình trỏ domain, cài tunnel dạng Windows service và cấu hình Firebase Google/Phone nằm tại [docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.md). Không lưu token tunnel trong `.env` hoặc Git.
+
 ## API multi-camera
 
 - `GET /cameras`

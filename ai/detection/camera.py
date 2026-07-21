@@ -26,6 +26,7 @@ class Camera:
         )
         self.loop_file = AppSettings.CAMERA_LOOP_FILE
         self.use_ffmpeg = AppSettings.CAMERA_USE_FFMPEG
+        self.webcam_backend = AppSettings.CAMERA_WEBCAM_BACKEND
         self.open_timeout_ms = AppSettings.CAMERA_OPEN_TIMEOUT_MS
         self.read_timeout_ms = AppSettings.CAMERA_READ_TIMEOUT_MS
         self.rtsp_transport = AppSettings.CAMERA_RTSP_TRANSPORT
@@ -35,7 +36,19 @@ class Camera:
                 "CAMERA_RTSP_TRANSPORT must be tcp or udp."
             )
 
+        if self.webcam_backend not in {
+            "auto",
+            "any",
+            "dshow",
+            "msmf"
+        }:
+            raise ValueError(
+                "CAMERA_WEBCAM_BACKEND must be auto, any, dshow or msmf."
+            )
+
         self.cap = None
+        self.active_backend = None
+        self.webcam_backend_offset = 0
         self.connected = False
         self.last_frame_at = None
         self.last_error = None
@@ -86,22 +99,26 @@ class Camera:
                 f"rtsp_transport;{self.rtsp_transport}"
             )
 
-        backend = (
-            cv2.CAP_FFMPEG
-            if self.use_ffmpeg
-            and self._is_network_source(self.source)
-            else cv2.CAP_ANY
-        )
-
         open_error = None
 
-        try:
-            self.cap = self._create_capture(backend)
-            self.connected = self.cap.isOpened()
-        except Exception as error:
+        for backend_index, backend in self._capture_backends():
+            try:
+                self.cap = self._create_capture(backend)
+                self.connected = self.cap.isOpened()
+            except Exception as error:
+                self.cap = None
+                self.connected = False
+                open_error = str(error)
+
+            if self.connected:
+                self.active_backend = backend
+                self.webcam_backend_offset = backend_index
+                break
+
+            if self.cap is not None:
+                self.cap.release()
+
             self.cap = None
-            self.connected = False
-            open_error = str(error)
 
         if self.connected:
             now = time.time()
@@ -158,6 +175,16 @@ class Camera:
         self._mark_failure(
             f"Lost camera source: {self.display_source}"
         )
+
+        if (
+            isinstance(self.source, int)
+            and self.webcam_backend == "auto"
+        ):
+            candidates = self._webcam_backend_candidates()
+            self.webcam_backend_offset = (
+                self.webcam_backend_offset + 1
+            ) % len(candidates)
+
         self.release()
         return False, None
 
@@ -191,6 +218,21 @@ class Camera:
                 self.rtsp_transport
                 if self._is_rtsp_source(self.source)
                 else None
+            ),
+            "webcam_backend": (
+                self._backend_name(self.active_backend)
+                if (
+                    isinstance(self.source, int)
+                    and self.active_backend is not None
+                )
+                else self.webcam_backend
+                if isinstance(self.source, int)
+                else None
+            ),
+            "webcam_backend_requested": (
+                self.webcam_backend
+                if isinstance(self.source, int)
+                else None
             )
         }
 
@@ -200,6 +242,7 @@ class Camera:
 
         self.cap = None
         self.connected = False
+        self.active_backend = None
 
     def _normalize_source(self, source):
         if isinstance(source, int):
@@ -260,6 +303,43 @@ class Camera:
                 pass
 
         return cv2.VideoCapture(self.source, backend)
+
+    def _capture_backends(self):
+        if self.use_ffmpeg and self._is_network_source(self.source):
+            return [(0, cv2.CAP_FFMPEG)]
+
+        if not isinstance(self.source, int):
+            return [(0, cv2.CAP_ANY)]
+
+        candidates = self._webcam_backend_candidates()
+        offset = self.webcam_backend_offset % len(candidates)
+        rotated = candidates[offset:] + candidates[:offset]
+        return [
+            ((offset + index) % len(candidates), backend)
+            for index, backend in enumerate(rotated)
+        ]
+
+    def _webcam_backend_candidates(self):
+        if self.webcam_backend != "auto":
+            return [{
+                "any": cv2.CAP_ANY,
+                "dshow": cv2.CAP_DSHOW,
+                "msmf": cv2.CAP_MSMF
+            }[self.webcam_backend]]
+
+        if os.name != "nt":
+            return [cv2.CAP_ANY]
+
+        return [cv2.CAP_DSHOW, cv2.CAP_MSMF, cv2.CAP_ANY]
+
+    @staticmethod
+    def _backend_name(backend):
+        return {
+            cv2.CAP_ANY: "any",
+            cv2.CAP_DSHOW: "dshow",
+            cv2.CAP_MSMF: "msmf",
+            cv2.CAP_FFMPEG: "ffmpeg"
+        }.get(backend, str(backend))
 
     def _mark_failure(self, message):
         now = time.time()

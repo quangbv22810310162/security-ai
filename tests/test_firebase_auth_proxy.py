@@ -35,6 +35,19 @@ class FirebaseAuthProxyTests(unittest.TestCase):
         self.assertNotIn("Domain=", value)
         self.assertIn("Path=/", value)
 
+    def test_google_login_exchanges_popup_identity_with_backend(self):
+        dashboard_path = (
+            Path(__file__).resolve().parents[1]
+            / "ai"
+            / "api"
+            / "static"
+            / "dashboard.html"
+        )
+        dashboard = dashboard_path.read_text(encoding="utf-8")
+
+        self.assertIn("signInWithPopup", dashboard)
+        self.assertIn("await exchangeFirebaseIdentity(result.user)", dashboard)
+
 
 if __name__ == "__main__":
     unittest.main()

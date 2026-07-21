@@ -3708,15 +3708,21 @@ async function exchangeFirebaseIdentity(firebaseUser) {
 googleSignInButton.addEventListener("click", async () => {
     setLoginMessage("");
     googleSignInButton.disabled = true;
-    googleSignInButton.textContent = "Đang chuyển tới Google...";
+    googleSignInButton.textContent = "Đang mở Google...";
 
     try {
         const provider = new firebaseAuthModule.GoogleAuthProvider();
         provider.setCustomParameters({ prompt: "select_account" });
-        await firebaseAuthModule.signInWithRedirect(
+        const result = await firebaseAuthModule.signInWithPopup(
             firebaseAuthClient,
             provider
         );
+
+        if (!result?.user) {
+            throw new Error("Google không trả về thông tin người dùng.");
+        }
+
+        await exchangeFirebaseIdentity(result.user);
     } catch (error) {
         setLoginMessage(
             `Google: ${firebaseErrorMessage(error, "Không thể đăng nhập Google.")}`

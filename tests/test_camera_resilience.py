@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import cv2
 import numpy as np
 
 
@@ -23,13 +24,15 @@ class CameraResilienceTests(unittest.TestCase):
                 AppSettings.CAMERA_RECONNECT_MAX_SECONDS
             ),
             "CAMERA_RTSP_TRANSPORT": AppSettings.CAMERA_RTSP_TRANSPORT,
-            "CAMERA_USE_FFMPEG": AppSettings.CAMERA_USE_FFMPEG
+            "CAMERA_USE_FFMPEG": AppSettings.CAMERA_USE_FFMPEG,
+            "CAMERA_WEBCAM_BACKEND": AppSettings.CAMERA_WEBCAM_BACKEND
         }
         AppSettings.CAMERA_LOOP_FILE = True
         AppSettings.CAMERA_RECONNECT_SECONDS = 0.01
         AppSettings.CAMERA_RECONNECT_MAX_SECONDS = 0.04
         AppSettings.CAMERA_RTSP_TRANSPORT = "tcp"
         AppSettings.CAMERA_USE_FFMPEG = False
+        AppSettings.CAMERA_WEBCAM_BACKEND = "any"
 
     def tearDown(self):
         for name, value in self.original_settings.items():
@@ -111,6 +114,41 @@ class CameraResilienceTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             Camera(source=0)
+
+    def test_explicit_dshow_backend_is_used_for_webcam(self):
+        AppSettings.CAMERA_WEBCAM_BACKEND = "dshow"
+        capture = _FakeCapture([], opened=True)
+
+        with patch.object(
+            Camera,
+            "_create_capture",
+            return_value=capture
+        ) as create_capture:
+            Camera(source=0)
+
+        create_capture.assert_called_once_with(cv2.CAP_DSHOW)
+
+    def test_auto_backend_falls_back_when_dshow_cannot_open(self):
+        AppSettings.CAMERA_WEBCAM_BACKEND = "auto"
+        unavailable = _FakeCapture([], opened=False)
+        available = _FakeCapture([], opened=True)
+
+        with (
+            patch("detection.camera.os.name", "nt"),
+            patch.object(
+                Camera,
+                "_create_capture",
+                side_effect=[unavailable, available]
+            ) as create_capture
+        ):
+            camera = Camera(source=0)
+
+        self.assertTrue(camera.connected)
+        self.assertEqual(camera.active_backend, cv2.CAP_MSMF)
+        self.assertEqual(
+            [call.args[0] for call in create_capture.call_args_list],
+            [cv2.CAP_DSHOW, cv2.CAP_MSMF]
+        )
 
 
 class _FakeCapture:
