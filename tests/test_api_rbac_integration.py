@@ -35,6 +35,9 @@ class APIRBACIntegrationTests(unittest.IsolatedAsyncioTestCase):
         AppSettings.AUTH_PUBLIC_REGISTRATION = True
         AppSettings.AUTH_DEFAULT_CAMERA_ACCESS = ["camera-a"]
         AppSettings.AUTH_SECRET = "integration-secret-with-at-least-32-characters"
+        AppSettings.METRICS_TOKEN = (
+            "integration-metrics-token-with-at-least-32-characters"
+        )
         AppSettings.NOTIFICATION_ENABLED = True
         Database.engines = {}
         Database.initialized_urls = set()
@@ -64,6 +67,27 @@ class APIRBACIntegrationTests(unittest.IsolatedAsyncioTestCase):
         for name, value in cls.original_settings.items():
             setattr(AppSettings, name, value)
 
+    async def test_invalid_auth_payload_does_not_echo_password(self):
+        transport = httpx.ASGITransport(app=self.main.app)
+        submitted_password = "sensitive-value-" * 20
+
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="https://test"
+        ) as client:
+            response = await client.post(
+                "/auth/login",
+                json={
+                    "username": "admin",
+                    "password": submitted_password,
+                    "unexpected": "field"
+                }
+            )
+
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertNotIn(submitted_password, response.text)
+        self.assertNotIn("unexpected\":\"field", response.text)
+
     async def test_sensitive_routes_enforce_role_and_camera_acl(self):
         transport = httpx.ASGITransport(app=self.main.app)
 
@@ -86,6 +110,10 @@ class APIRBACIntegrationTests(unittest.IsolatedAsyncioTestCase):
             ) as viewer
         ):
             response = await anonymous.get("/cameras")
+            self.assertEqual(response.status_code, 401)
+            response = await anonymous.get(
+                "/cameras/camera-a/frame.jpg"
+            )
             self.assertEqual(response.status_code, 401)
 
             response = await anonymous.get("/ready")
@@ -220,6 +248,20 @@ class APIRBACIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     403
                 ),
                 (viewer, "get", "/cameras/camera-b/health", None, 403),
+                (
+                    viewer,
+                    "get",
+                    "/cameras/camera-b/frame.jpg",
+                    None,
+                    403
+                ),
+                (
+                    viewer,
+                    "get",
+                    "/cameras/camera-a/frame.jpg",
+                    None,
+                    200
+                ),
                 (
                     viewer,
                     "patch",
@@ -490,6 +532,10 @@ class _FakeStream:
 
     def generate_frames(self):
         return iter(())
+
+    @staticmethod
+    def current_frame():
+        return b"\xff\xd8mobile-compatible-frame\xff\xd9"
 
 
 class _FakeFirebaseAuthenticationError(Exception):

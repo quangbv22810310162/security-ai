@@ -1,10 +1,29 @@
 from datetime import datetime
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Path as ApiPath, Query
 from fastapi.responses import FileResponse
 
 from api.runtime_state import RuntimeState
+
+
+CameraIdPath = Annotated[
+    str,
+    ApiPath(
+        min_length=1,
+        max_length=64,
+        pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$"
+    )
+]
+DatePath = Annotated[
+    str,
+    ApiPath(pattern=r"^\d{4}-\d{2}-\d{2}$")
+]
+FileNamePath = Annotated[
+    str,
+    ApiPath(min_length=1, max_length=255)
+]
 
 
 def create_camera_assets_router(
@@ -38,7 +57,7 @@ def create_camera_assets_router(
         return directories
 
     @router.get("/{camera_id}/snapshots/latest")
-    def latest_snapshot(camera_id: str):
+    def latest_snapshot(camera_id: CameraIdPath):
         require_camera(camera_id)
         state = RuntimeState.get(camera_id)
 
@@ -63,7 +82,10 @@ def create_camera_assets_router(
         )
 
     @router.get("/{camera_id}/snapshots")
-    def list_snapshots(camera_id: str, limit: int = 10):
+    def list_snapshots(
+        camera_id: CameraIdPath,
+        limit: int = Query(default=10, ge=1, le=100)
+    ):
         require_camera(camera_id)
         files = []
 
@@ -76,7 +98,7 @@ def create_camera_assets_router(
             set(files),
             key=lambda file: file.stat().st_mtime,
             reverse=True
-        )[:max(1, min(limit, 100))]
+        )[:limit]
         items = []
 
         for file_path in files:
@@ -109,7 +131,10 @@ def create_camera_assets_router(
         }
 
     @router.get("/{camera_id}/snapshots/{filename}")
-    def snapshot_file(camera_id: str, filename: str):
+    def snapshot_file(
+        camera_id: CameraIdPath,
+        filename: FileNamePath
+    ):
         require_camera(camera_id)
         safe_filename = Path(filename).name
 
@@ -150,7 +175,7 @@ def create_camera_assets_router(
         return FileResponse(file_path, media_type=media_type)
 
     @router.get("/{camera_id}/recordings/dates")
-    def recording_dates(camera_id: str):
+    def recording_dates(camera_id: CameraIdPath):
         require_camera(camera_id)
         dates = set()
 
@@ -174,7 +199,13 @@ def create_camera_assets_router(
         }
 
     @router.get("/{camera_id}/recordings")
-    def recordings(camera_id: str, date: str):
+    def recordings(
+        camera_id: CameraIdPath,
+        date: Annotated[
+            str,
+            Query(pattern=r"^\d{4}-\d{2}-\d{2}$")
+        ]
+    ):
         require_camera(camera_id)
 
         try:
@@ -215,9 +246,9 @@ def create_camera_assets_router(
 
     @router.get("/{camera_id}/recordings/{date}/{filename}")
     def recording_file(
-        camera_id: str,
-        date: str,
-        filename: str
+        camera_id: CameraIdPath,
+        date: DatePath,
+        filename: FileNamePath
     ):
         require_camera(camera_id)
 

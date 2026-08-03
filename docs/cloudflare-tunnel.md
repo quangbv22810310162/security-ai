@@ -24,7 +24,7 @@ Máy Windows phải được bật và có Internet thì website mới hoạt đ
 
 ## 1. Chuẩn bị cấu hình production
 
-Đổi các giá trị sau trong `.env`. Không dùng tài khoản `admin/123456` khi public web.
+Đổi các giá trị sau trong `.env`. Không dùng mật khẩu mặc định hoặc mật khẩu đã từng chia sẻ khi public web.
 
 ```env
 APP_ENV=production

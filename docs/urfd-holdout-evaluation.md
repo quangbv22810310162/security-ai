@@ -1,5 +1,24 @@
 # Đánh giá holdout URFD
 
+## Kết quả pipeline hiện tại - 03/08/2026
+
+Pipeline hiện tại bổ sung tracker tách theo lớp, bbox fallback chỉ khi cú rơi mạnh xảy ra đúng cửa sổ thời gian, phát sự kiện té trước sự kiện nằm và ngữ cảnh sofa/giường phải ổn định trước sự cố. Nhãn `fall-13` được bổ sung trạng thái nằm vì khung hình cuối cho thấy người đã nằm trên sàn đủ thời gian theo profile validation.
+
+| Chỉ số | 5 FPS |
+| --- | ---: |
+| True positives | 18 |
+| False positives | 0 |
+| False negatives | 1 |
+| Precision | 1,0000 |
+| Recall | 0,9474 |
+| F1 | 0,9730 |
+| Cảnh báo nhầm/giờ | 0 |
+| Tốc độ xử lý | 25,45 FPS |
+
+Sự kiện còn bỏ sót là `person_lying_still` ở `fall-14`: clip chỉ dài 2,03 giây và kết thúc gần như ngay sau lúc người chạm sàn, trong khi pipeline cần thời gian xác nhận trạng thái bất động. Không giảm ngưỡng toàn hệ thống chỉ để khớp clip ngắn này vì sẽ tăng nguy cơ báo nhầm khi người ngồi/nằm chủ động.
+
+Các con số trên là validation sau khi đã xem tập `06-15`, không phải final holdout. Báo cáo đồ án phải đánh giá thêm trên video chưa dùng để chỉnh logic.
+
 ## Thiết lập
 
 - Ngày đánh giá: 2026-07-20.

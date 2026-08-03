@@ -33,6 +33,7 @@ class ActionRecognitionService:
     ):
         now = self.clock() if now is None else float(now)
         frame_height = int(frame_shape[0]) if frame_shape else 1
+        frame_width = int(frame_shape[1]) if frame_shape else 1
         poses = {
             pose.tracker_id: pose
             for pose in (pose_observations or [])
@@ -54,7 +55,8 @@ class ActionRecognitionService:
                 poses.get(tracker_id),
                 temporal_state,
                 now,
-                frame_height
+                frame_height,
+                frame_width
             )
             temporal_state.last_detection_at = now
             self._apply_action_state(behavior_state, action_state)
@@ -66,14 +68,21 @@ class ActionRecognitionService:
             self._retain_missing_states(
                 active_ids,
                 now,
-                frame_height
+                frame_height,
+                frame_width
             )
         )
 
         self._cleanup(active_ids, now)
         return behavior_states
 
-    def _retain_missing_states(self, active_ids, now, frame_height):
+    def _retain_missing_states(
+        self,
+        active_ids,
+        now,
+        frame_height,
+        frame_width
+    ):
         retained_states = []
         retained_actions = {
             "possible_fall",
@@ -121,7 +130,8 @@ class ActionRecognitionService:
                 None,
                 temporal_state,
                 now,
-                frame_height
+                frame_height,
+                frame_width
             )
             self._apply_action_state(retained, action_state)
             retained.action_evidence = {

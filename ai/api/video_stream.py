@@ -142,6 +142,12 @@ class VideoStream:
                 + b"\r\n"
             )
 
+    def current_frame(self):
+        with self.frame_condition:
+            frame_bytes = self.latest_frame_bytes
+
+        return frame_bytes or self._build_status_frame()
+
     def health(self):
         with self.health_lock:
             result = self.health_data.copy()
@@ -186,6 +192,21 @@ class VideoStream:
                 self.camera_config,
                 "running_speed_threshold",
                 AppSettings.RUNNING_SPEED_THRESHOLD
+            ),
+            "running_max_aspect_ratio": getattr(
+                self.camera_config,
+                "running_max_aspect_ratio",
+                AppSettings.RUNNING_MAX_ASPECT_RATIO
+            ),
+            "person_bbox_edge_margin_ratio": getattr(
+                self.camera_config,
+                "person_bbox_edge_margin_ratio",
+                AppSettings.PERSON_BBOX_EDGE_MARGIN_RATIO
+            ),
+            "person_bbox_max_area_ratio": getattr(
+                self.camera_config,
+                "person_bbox_max_area_ratio",
+                AppSettings.PERSON_BBOX_MAX_AREA_RATIO
             ),
             "standing_speed_threshold": getattr(
                 self.camera_config,

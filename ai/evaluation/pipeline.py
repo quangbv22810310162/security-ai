@@ -51,6 +51,24 @@ class EvaluationPipeline:
                     AppSettings.STANDING_DURATION_SECONDS
                 )
             ),
+            support_surface_overlap_ratio=float(
+                thresholds.get(
+                    "support_surface_overlap_ratio",
+                    AppSettings.SUPPORT_SURFACE_OVERLAP_RATIO
+                )
+            ),
+            support_surface_confirmation_seconds=float(
+                thresholds.get(
+                    "support_surface_confirmation_seconds",
+                    AppSettings.SUPPORT_SURFACE_CONFIRMATION_SECONDS
+                )
+            ),
+            support_surface_missing_grace_seconds=float(
+                thresholds.get(
+                    "support_surface_missing_grace_seconds",
+                    AppSettings.SUPPORT_SURFACE_MISSING_GRACE_SECONDS
+                )
+            ),
             loitering_seconds=float(
                 thresholds.get(
                     "loitering_seconds",
@@ -73,6 +91,24 @@ class EvaluationPipeline:
                 thresholds.get(
                     "fall_vertical_speed_threshold",
                     AppSettings.FALL_VERTICAL_SPEED_THRESHOLD
+                )
+            ),
+            fall_strong_drop_speed_threshold=float(
+                thresholds.get(
+                    "fall_strong_drop_speed_threshold",
+                    AppSettings.FALL_STRONG_DROP_SPEED_THRESHOLD
+                )
+            ),
+            fall_upright_transition_seconds=float(
+                thresholds.get(
+                    "fall_upright_transition_seconds",
+                    AppSettings.FALL_UPRIGHT_TRANSITION_SECONDS
+                )
+            ),
+            fall_impact_confirmation_window_seconds=float(
+                thresholds.get(
+                    "fall_impact_confirmation_window_seconds",
+                    AppSettings.FALL_IMPACT_CONFIRMATION_WINDOW_SECONDS
                 )
             ),
             fall_confirmation_seconds=float(
@@ -154,7 +190,8 @@ class EvaluationPipeline:
         )
         behavior_states = self.behavior.process(
             tracked_objects,
-            frame.shape
+            frame.shape,
+            now=timestamp
         )
         pose_observations = self.pose.estimate(frame, tracked_objects)
         behavior_states = self.actions.process(

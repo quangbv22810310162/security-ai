@@ -1,5 +1,11 @@
 # Đánh giá video đi lại thực tế
 
+## Kết quả pipeline hiện tại - 03/08/2026
+
+Profile production dùng ngưỡng đứng lâu 30 giây, tracker tách theo lớp và cổng xác nhận cú rơi theo thời gian. Trên cả ba video đi bộ: `0` cảnh báo chạy nhầm, `0` cảnh báo đứng lâu nhầm, `0` cảnh báo té/người nằm nhầm; tổng false positive và false positive/giờ đều bằng `0`. Tốc độ xử lý đo được `16,17 FPS`, vẫn cao hơn mục tiêu realtime 10 FPS trên máy kiểm thử.
+
+Tập này chỉ có mẫu âm nên precision/recall/F1 bằng `0` theo quy ước của công cụ; chỉ số cần đọc là false positive bằng `0`.
+
 ## Dữ liệu
 
 - Ngày đánh giá: 2026-07-20.

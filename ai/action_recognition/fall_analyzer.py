@@ -5,6 +5,7 @@ from action_recognition.models import (
     PoseObservation,
     TemporalActionState
 )
+from behavior.bbox_geometry import assess_bbox_quality
 from settings.app_settings import AppSettings
 
 
@@ -26,10 +27,34 @@ class FallAnalyzer:
             "fall_vertical_speed_threshold",
             AppSettings.FALL_VERTICAL_SPEED_THRESHOLD
         )
+        self.strong_drop_speed_threshold = max(
+            self.vertical_speed_threshold,
+            getattr(
+                thresholds,
+                "fall_strong_drop_speed_threshold",
+                AppSettings.FALL_STRONG_DROP_SPEED_THRESHOLD
+            )
+        )
+        self.upright_transition_seconds = max(
+            0.1,
+            getattr(
+                thresholds,
+                "fall_upright_transition_seconds",
+                AppSettings.FALL_UPRIGHT_TRANSITION_SECONDS
+            )
+        )
         self.confirmation_seconds = getattr(
             thresholds,
             "fall_confirmation_seconds",
             AppSettings.FALL_CONFIRMATION_SECONDS
+        )
+        self.impact_confirmation_window_seconds = max(
+            self.confirmation_seconds,
+            getattr(
+                thresholds,
+                "fall_impact_confirmation_window_seconds",
+                AppSettings.FALL_IMPACT_CONFIRMATION_WINDOW_SECONDS
+            )
         )
         self.drop_window_seconds = getattr(
             thresholds,
@@ -62,6 +87,16 @@ class FallAnalyzer:
                 AppSettings.LYING_MOTION_GRACE_SECONDS
             )
         )
+        self.bbox_edge_margin_ratio = getattr(
+            thresholds,
+            "person_bbox_edge_margin_ratio",
+            AppSettings.PERSON_BBOX_EDGE_MARGIN_RATIO
+        )
+        self.bbox_max_area_ratio = getattr(
+            thresholds,
+            "person_bbox_max_area_ratio",
+            AppSettings.PERSON_BBOX_MAX_AREA_RATIO
+        )
 
     def analyze(
         self,
@@ -69,9 +104,17 @@ class FallAnalyzer:
         pose: PoseObservation | None,
         temporal_state: TemporalActionState,
         now: float,
-        frame_height: int
+        frame_height: int,
+        frame_width: int | None = None
     ) -> ActionState:
-        bbox_ratio = self._bbox_aspect_ratio(behavior_state.bbox)
+        bbox_quality = assess_bbox_quality(
+            behavior_state.bbox,
+            frame_width,
+            frame_height,
+            self.bbox_edge_margin_ratio,
+            self.bbox_max_area_ratio
+        )
+        bbox_ratio = bbox_quality.aspect_ratio
         torso_angle = self._torso_angle(pose)
         body_angle = self._body_angle(pose)
         vertical_speed = self._vertical_speed(
@@ -80,15 +123,133 @@ class FallAnalyzer:
             now,
             frame_height
         )
-        bbox_horizontal = bbox_ratio >= self.aspect_ratio_threshold
+        raw_bbox_horizontal = (
+            bbox_ratio >= self.aspect_ratio_threshold
+        )
+        upright_bbox_threshold = min(
+            0.85,
+            self.aspect_ratio_threshold * 0.75
+        )
+        upright = (
+            bbox_quality.reliable
+            and bbox_ratio <= upright_bbox_threshold
+        ) or (
+            body_angle is not None
+            and body_angle <= self.torso_angle_threshold * 0.55
+        )
+
+        if upright:
+            temporal_state.upright_seen_at = now
+
+        recent_upright = (
+            temporal_state.upright_seen_at is not None
+            and now - temporal_state.upright_seen_at
+            <= self.upright_transition_seconds
+        )
+        rapid_drop = vertical_speed >= self.vertical_speed_threshold
+        strong_drop = (
+            vertical_speed >= self.strong_drop_speed_threshold
+        )
+
+        if rapid_drop:
+            temporal_state.drop_detected_until = (
+                now + self.drop_window_seconds
+            )
+
+        if strong_drop:
+            temporal_state.strong_drop_detected_until = (
+                now + self.drop_window_seconds
+            )
+            temporal_state.strong_drop_seen_at = now
+
+        recent_drop = (
+            temporal_state.drop_detected_until > 0
+            and now <= temporal_state.drop_detected_until
+        )
+        recent_strong_drop = (
+            temporal_state.strong_drop_detected_until > 0
+            and now <= temporal_state.strong_drop_detected_until
+        )
+        impact_confirmation_open = (
+            temporal_state.strong_drop_seen_at is not None
+            and now - temporal_state.strong_drop_seen_at
+            <= self.impact_confirmation_window_seconds
+        )
+
+        if (
+            upright
+            and not recent_drop
+            and now > temporal_state.fall_latched_until
+        ):
+            temporal_state.fall_announced = False
+        clipped_horizontal_continuation = (
+            raw_bbox_horizontal
+            and temporal_state.horizontal_since is not None
+        )
+        clipped_bbox_horizontal = (
+            raw_bbox_horizontal
+            and bbox_quality.area_ratio <= self.bbox_max_area_ratio
+            and (
+                recent_strong_drop
+                or clipped_horizontal_continuation
+            )
+        )
+        bbox_horizontal = (
+            raw_bbox_horizontal
+            and (
+                bbox_quality.reliable
+                or clipped_bbox_horizontal
+            )
+        )
         pose_horizontal = (
             body_angle is not None
             and body_angle >= self.torso_angle_threshold
+            and self._has_lower_body_support(pose)
         )
         horizontal = bbox_horizontal or pose_horizontal
-        rapid_drop = vertical_speed >= self.vertical_speed_threshold
         safe_lying_zone = bool(
             getattr(behavior_state, "in_safe_lying_zone", False)
+        )
+        on_support_surface = bool(
+            getattr(behavior_state, "on_support_surface", False)
+        )
+        supported_rest = (
+            on_support_surface
+            and horizontal
+            and not strong_drop
+            and not recent_strong_drop
+            and not temporal_state.fall_announced
+        )
+        horizontal_before_strong_drop = (
+            temporal_state.horizontal_since is not None
+            and temporal_state.horizontal_since < now
+        )
+        impact_edge_candidate = (
+            recent_strong_drop
+            and impact_confirmation_open
+            and recent_upright
+            and not horizontal_before_strong_drop
+            and bbox_quality.clipped_bottom
+            and bbox_quality.area_ratio <= self.bbox_max_area_ratio
+            and bbox_ratio >= self.aspect_ratio_threshold * 0.6
+            and not on_support_surface
+        )
+
+        if impact_edge_candidate:
+            if temporal_state.impact_candidate_since is None:
+                temporal_state.impact_candidate_since = now
+        else:
+            temporal_state.impact_candidate_since = None
+
+        impact_edge_duration = (
+            now - temporal_state.impact_candidate_since
+            if temporal_state.impact_candidate_since is not None
+            else 0.0
+        )
+        impact_edge_confirmed = (
+            impact_edge_candidate
+            and impact_edge_duration + 1e-9
+            >= self.confirmation_seconds
         )
         motion_speed = float(
             getattr(
@@ -103,12 +264,16 @@ class FallAnalyzer:
         )
         stationary = motion_speed <= self.lying_max_speed_threshold
 
-        if safe_lying_zone and horizontal:
+        if (safe_lying_zone or supported_rest) and horizontal:
             temporal_state.horizontal_since = None
             temporal_state.stationary_since = None
             temporal_state.last_stationary_at = None
             temporal_state.drop_detected_until = 0.0
+            temporal_state.strong_drop_detected_until = 0.0
+            temporal_state.strong_drop_seen_at = None
+            temporal_state.impact_candidate_since = None
             temporal_state.fall_latched_until = 0.0
+            temporal_state.fall_announced = False
             temporal_state.last_center_y = float(
                 behavior_state.center[1]
             )
@@ -121,6 +286,12 @@ class FallAnalyzer:
                 pose_available=pose is not None,
                 evidence={
                     "bbox_aspect_ratio": round(bbox_ratio, 4),
+                    "bbox_area_ratio": round(
+                        bbox_quality.area_ratio,
+                        4
+                    ),
+                    "bbox_clipped": bbox_quality.clipped,
+                    "bbox_reliable": bbox_quality.reliable,
                     "torso_angle_degrees": (
                         round(torso_angle, 2)
                         if torso_angle is not None
@@ -136,16 +307,25 @@ class FallAnalyzer:
                         4
                     ),
                     "horizontal": horizontal,
+                    "recent_upright": recent_upright,
                     "rapid_drop": rapid_drop,
+                    "strong_drop": strong_drop,
+                    "on_support_surface": on_support_surface,
+                    "support_surface_type": getattr(
+                        behavior_state,
+                        "support_surface_type",
+                        None
+                    ),
+                    "support_overlap_ratio": getattr(
+                        behavior_state,
+                        "support_overlap_ratio",
+                        0.0
+                    ),
                     "stationary": stationary,
-                    "safe_lying_zone": True,
-                    "suppressed_by_safe_zone": True
+                    "safe_lying_zone": safe_lying_zone,
+                    "suppressed_by_safe_zone": safe_lying_zone,
+                    "suppressed_by_support_surface": supported_rest
                 }
-            )
-
-        if rapid_drop:
-            temporal_state.drop_detected_until = (
-                now + self.drop_window_seconds
             )
 
         if horizontal:
@@ -188,26 +368,46 @@ class FallAnalyzer:
                 self.torso_angle_threshold
             ) if pose_horizontal else 0.0
         )
-        drop_confidence = self._threshold_confidence(
-            vertical_speed,
-            self.vertical_speed_threshold
-        ) if rapid_drop else 0.0
-        recent_drop = (
-            temporal_state.drop_detected_until > 0
-            and now <= temporal_state.drop_detected_until
+        edge_shape_confidence = self._threshold_confidence(
+            bbox_ratio,
+            self.aspect_ratio_threshold * 0.6
+        )
+        shape_confidence = max(
+            shape_confidence,
+            edge_shape_confidence if impact_edge_candidate else 0.0
+        )
+        drop_confidence = max(
+            self._threshold_confidence(
+                vertical_speed,
+                self.vertical_speed_threshold
+            ) if rapid_drop else 0.0,
+            0.9 if recent_strong_drop else 0.0
         )
         fall_confirmed = (
             horizontal
             and recent_drop
+            and recent_upright
             and horizontal_duration + 1e-9 >= self.confirmation_seconds
-        )
+        ) or impact_edge_confirmed
 
         if fall_confirmed:
             temporal_state.fall_latched_until = (
                 now + self.alert_hold_seconds
             )
 
-        if (
+        new_fall = fall_confirmed and not temporal_state.fall_announced
+
+        if new_fall:
+            temporal_state.fall_announced = True
+
+        if new_fall:
+            action = "fall_detected"
+            confidence = min(
+                0.99,
+                (shape_confidence * 0.6)
+                + (drop_confidence * 0.4)
+            )
+        elif (
             horizontal
             and stationary_duration + 1e-9
             >= self.lying_duration_seconds
@@ -231,7 +431,11 @@ class FallAnalyzer:
                 (shape_confidence * 0.6)
                 + (drop_confidence * 0.4)
             )
-        elif horizontal and recent_drop:
+        elif (
+            horizontal
+            and recent_drop
+            and recent_upright
+        ) or impact_edge_candidate:
             action = "possible_fall"
             confidence = min(
                 0.79,
@@ -251,12 +455,24 @@ class FallAnalyzer:
             duration=round(
                 stationary_duration
                 if action == "lying_still"
-                else horizontal_duration,
+                else max(horizontal_duration, impact_edge_duration),
                 3
             ),
             pose_available=pose is not None,
             evidence={
                 "bbox_aspect_ratio": round(bbox_ratio, 4),
+                "bbox_area_ratio": round(
+                    bbox_quality.area_ratio,
+                    4
+                ),
+                "bbox_clipped": bbox_quality.clipped,
+                "bbox_clipped_left": bbox_quality.clipped_left,
+                "bbox_clipped_right": bbox_quality.clipped_right,
+                "bbox_clipped_top": bbox_quality.clipped_top,
+                "bbox_clipped_bottom": bbox_quality.clipped_bottom,
+                "bbox_reliable": bbox_quality.reliable,
+                "raw_bbox_horizontal": raw_bbox_horizontal,
+                "clipped_bbox_horizontal": clipped_bbox_horizontal,
                 "torso_angle_degrees": (
                     round(torso_angle, 2)
                     if torso_angle is not None
@@ -272,10 +488,33 @@ class FallAnalyzer:
                     4
                 ),
                 "horizontal": horizontal,
+                "upright": upright,
+                "recent_upright": recent_upright,
                 "rapid_drop": rapid_drop,
+                "strong_drop": strong_drop,
+                "recent_strong_drop": recent_strong_drop,
+                "impact_edge_candidate": impact_edge_candidate,
+                "impact_edge_confirmed": impact_edge_confirmed,
+                "impact_confirmation_open": impact_confirmation_open,
+                "new_fall": new_fall,
+                "horizontal_before_strong_drop": (
+                    horizontal_before_strong_drop
+                ),
                 "stationary": stationary,
+                "on_support_surface": on_support_surface,
+                "support_surface_type": getattr(
+                    behavior_state,
+                    "support_surface_type",
+                    None
+                ),
+                "support_overlap_ratio": getattr(
+                    behavior_state,
+                    "support_overlap_ratio",
+                    0.0
+                ),
                 "safe_lying_zone": safe_lying_zone,
-                "suppressed_by_safe_zone": False
+                "suppressed_by_safe_zone": False,
+                "suppressed_by_support_surface": False
             }
         )
 
@@ -351,6 +590,21 @@ class FallAnalyzer:
         return FallAnalyzer._segment_angle(
             shoulders,
             lower_body
+        )
+
+    @staticmethod
+    def _has_lower_body_support(pose):
+        if pose is None:
+            return False
+
+        return any(
+            name in pose.keypoints
+            for name in (
+                "left_knee",
+                "right_knee",
+                "left_ankle",
+                "right_ankle"
+            )
         )
 
     @staticmethod

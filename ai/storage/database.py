@@ -63,6 +63,7 @@ users_table = Table(
     metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("username", String(64), nullable=False, unique=True),
+    Column("display_name", String(80), nullable=False),
     Column("password_hash", Text, nullable=False),
     Column("email", String(320), unique=True),
     Column("phone_number", String(32), unique=True),
@@ -318,6 +319,7 @@ class Database:
                 for column in inspector.get_columns("users")
             }
             additions = {
+                "display_name": "VARCHAR(80)",
                 "email": "VARCHAR(320)",
                 "phone_number": "VARCHAR(32)",
                 "firebase_uid": "VARCHAR(128)",
@@ -339,6 +341,21 @@ class Database:
                             f"{column_name} {column_type}"
                         )
                     )
+
+                connection.execute(
+                    text(
+                        "UPDATE users SET display_name = username "
+                        "WHERE display_name IS NULL "
+                        "OR TRIM(display_name) = ''"
+                    )
+                )
+                connection.execute(
+                    text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS "
+                        "ux_users_display_name_lower "
+                        "ON users (LOWER(display_name))"
+                    )
+                )
 
         inspector = inspect(self.engine)
 

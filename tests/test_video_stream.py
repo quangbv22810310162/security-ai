@@ -62,6 +62,18 @@ class VideoStreamTests(unittest.TestCase):
             health["thresholds"]["motion_reference_width"],
             AppSettings.MOTION_REFERENCE_WIDTH
         )
+        self.assertEqual(
+            health["thresholds"]["running_max_aspect_ratio"],
+            0.9
+        )
+        self.assertEqual(
+            health["thresholds"]["person_bbox_edge_margin_ratio"],
+            0.03
+        )
+        self.assertEqual(
+            health["thresholds"]["person_bbox_max_area_ratio"],
+            0.6
+        )
         frame = stream._build_status_frame()
         self.assertIsInstance(frame, bytes)
         self.assertGreater(len(frame), 100)
@@ -83,6 +95,7 @@ class VideoStreamTests(unittest.TestCase):
         stream.app.alert_repository.save.assert_called_once()
         notification_service.enqueue_alert.assert_called_once()
         self.assertEqual(stream.health()["frames_processed"], 1)
+        self.assertEqual(stream.current_frame(), stream.latest_frame_bytes)
 
         generator = stream.generate_frames()
         chunk = next(generator)
@@ -145,6 +158,9 @@ class VideoStreamTests(unittest.TestCase):
             source="rtsp://admin:secret@192.168.1.10:554/stream",
             confidence=0.45,
             running_speed_threshold=70,
+            running_max_aspect_ratio=0.9,
+            person_bbox_edge_margin_ratio=0.03,
+            person_bbox_max_area_ratio=0.6,
             standing_speed_threshold=5,
             standing_duration_seconds=12,
             loitering_seconds=20

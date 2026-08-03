@@ -22,6 +22,10 @@ class ObjectMapper:
 
         43: ObjectType.KNIFE,
 
+        56: ObjectType.CHAIR,
+        57: ObjectType.COUCH,
+        59: ObjectType.BED,
+
         67: ObjectType.PHONE,
         63: ObjectType.LAPTOP,
     }

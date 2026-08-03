@@ -12,6 +12,10 @@ class SceneBehaviorAnalyzer:
         ObjectType.BAG,
         ObjectType.SUITCASE
     }
+    support_surface_types = {
+        ObjectType.COUCH,
+        ObjectType.BED
+    }
 
     def __init__(self, thresholds=None):
         self.crowd_count_threshold = int(getattr(
@@ -84,11 +88,27 @@ class SceneBehaviorAnalyzer:
             "climbing_confirmation_seconds",
             AppSettings.CLIMBING_CONFIRMATION_SECONDS
         ))
+        self.support_surface_overlap_ratio = float(getattr(
+            thresholds,
+            "support_surface_overlap_ratio",
+            AppSettings.SUPPORT_SURFACE_OVERLAP_RATIO
+        ))
+        self.support_surface_confirmation_seconds = float(getattr(
+            thresholds,
+            "support_surface_confirmation_seconds",
+            AppSettings.SUPPORT_SURFACE_CONFIRMATION_SECONDS
+        ))
+        self.support_surface_missing_grace_seconds = float(getattr(
+            thresholds,
+            "support_surface_missing_grace_seconds",
+            AppSettings.SUPPORT_SURFACE_MISSING_GRACE_SECONDS
+        ))
         self.crowd_since = None
         self.wrong_way_since = {}
         self.unattended_since = {}
         self.fight_since = {}
         self.climbing_since = {}
+        self.support_surface_presence = {}
 
     def process(self, behavior_states, frame_shape=None, now=None):
         now = time.time() if now is None else float(now)
@@ -103,8 +123,18 @@ class SceneBehaviorAnalyzer:
             for state in behavior_states
             if state.object_type in self.baggage_types
         ]
+        support_surfaces = [
+            state
+            for state in behavior_states
+            if state.object_type in self.support_surface_types
+        ]
 
         self._reset_flags(behavior_states)
+        self._analyze_support_surfaces(
+            persons,
+            support_surfaces,
+            now
+        )
         self._analyze_crowd(persons, now)
         self._analyze_wrong_way(persons, frame_width, frame_height, now)
         self._analyze_fighting(persons, frame_width, frame_height, now)
@@ -142,6 +172,97 @@ class SceneBehaviorAnalyzer:
             state.suspected_fight = False
             state.fight_anchor = False
             state.suspected_climbing = False
+            state.on_support_surface = False
+            state.support_surface_type = None
+            state.support_overlap_ratio = 0.0
+
+    def _analyze_support_surfaces(
+        self,
+        persons,
+        support_surfaces,
+        now
+    ):
+        active_surface_ids = set()
+
+        for surface in support_surfaces:
+            active_surface_ids.add(surface.tracker_id)
+            presence = self.support_surface_presence.setdefault(
+                surface.tracker_id,
+                {
+                    "first_seen": now,
+                    "last_seen": now
+                }
+            )
+            presence["last_seen"] = now
+
+        for tracker_id, presence in list(
+            self.support_surface_presence.items()
+        ):
+            if tracker_id in active_surface_ids:
+                continue
+
+            if (
+                now - presence["last_seen"]
+                > self.support_surface_missing_grace_seconds
+            ):
+                self.support_surface_presence.pop(tracker_id, None)
+
+        confirmed_surfaces = [
+            surface
+            for surface in support_surfaces
+            if now - self.support_surface_presence[
+                surface.tracker_id
+            ]["first_seen"]
+            >= self.support_surface_confirmation_seconds
+        ]
+
+        for person in persons:
+            best_surface = None
+            best_overlap = 0.0
+
+            for surface in confirmed_surfaces:
+                overlap = self._intersection_over_first(
+                    person.bbox,
+                    surface.bbox
+                )
+
+                if overlap > best_overlap:
+                    best_overlap = overlap
+                    best_surface = surface
+
+            if (
+                best_surface is None
+                or best_overlap < self.support_surface_overlap_ratio
+            ):
+                continue
+
+            person.on_support_surface = True
+            person.support_surface_type = best_surface.object_type.value
+            person.support_overlap_ratio = round(best_overlap, 4)
+
+    @staticmethod
+    def _intersection_over_first(first_bbox, second_bbox):
+        first_x1, first_y1, first_x2, first_y2 = (
+            float(value)
+            for value in first_bbox
+        )
+        second_x1, second_y1, second_x2, second_y2 = (
+            float(value)
+            for value in second_bbox
+        )
+        intersection_width = max(
+            0.0,
+            min(first_x2, second_x2) - max(first_x1, second_x1)
+        )
+        intersection_height = max(
+            0.0,
+            min(first_y2, second_y2) - max(first_y1, second_y1)
+        )
+        first_area = max(
+            1.0,
+            (first_x2 - first_x1) * (first_y2 - first_y1)
+        )
+        return intersection_width * intersection_height / first_area
 
     def _analyze_crowd(self, persons, now):
         if len(persons) < self.crowd_count_threshold:

@@ -26,4 +26,8 @@ class ObjectType(Enum):
     PHONE = "phone"
     LAPTOP = "laptop"
 
+    CHAIR = "chair"
+    COUCH = "couch"
+    BED = "bed"
+
     UNKNOWN = "unknown"

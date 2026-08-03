@@ -70,6 +70,38 @@ class BehaviorScenarioTests(unittest.TestCase):
         self.assertEqual(low_result["status"], "running")
         self.assertEqual(high_result["status"], "running")
 
+    def test_close_up_partial_person_does_not_trigger_running(self):
+        thresholds = SimpleNamespace(
+            motion_reference_width=640,
+            running_speed_threshold=100,
+            running_max_aspect_ratio=0.95,
+            person_bbox_edge_margin_ratio=0.02,
+            person_bbox_max_area_ratio=0.65,
+            standing_speed_threshold=8,
+            standing_duration_seconds=10
+        )
+        analyzer = MotionAnalyzer(thresholds)
+        analyzer.set_frame_shape((480, 640, 3))
+        close_up_state = SimpleNamespace(
+            object_type=ObjectType.PERSON,
+            bbox=(0, 40, 640, 480),
+            speed=220,
+            avg_speed=180,
+            duration=2
+        )
+        tracked_object = SimpleNamespace(
+            running_count=0,
+            standing_count=0
+        )
+
+        for _ in range(8):
+            result = analyzer.analyze(close_up_state, tracked_object)
+
+        self.assertEqual(result["status"], "normal")
+        self.assertEqual(result["running_count"], 0)
+        self.assertTrue(result["bbox_clipped"])
+        self.assertFalse(result["motion_geometry_reliable"])
+
     def test_running_intrusion_escalation_and_resolution(self):
         zone_provider = SimpleNamespace(
             get=lambda camera_id: [
@@ -87,7 +119,7 @@ class BehaviorScenarioTests(unittest.TestCase):
         behavior_service = BehaviorService("camera-a", zone_provider)
         risk_service = RiskService()
         alert_service = AlertService()
-        tracked_object = self._person(center=(5, 5), avg_speed=150)
+        tracked_object = self._person(center=(15, 15), avg_speed=150)
 
         for _ in range(5):
             behavior_states = behavior_service.process(
@@ -118,6 +150,41 @@ class BehaviorScenarioTests(unittest.TestCase):
         alert_service.resolve_after_seconds = 0
         alerts = alert_service.process([])
         self.assertEqual(alerts[0].status, AlertStatus.RESOLVED)
+
+    def test_person_overlapping_couch_is_marked_as_supported(self):
+        service = BehaviorService("camera-a")
+        person = self._person(
+            center=(75, 55),
+            avg_speed=0
+        )
+        person.bbox = (40, 20, 110, 90)
+        couch = TrackedObject(
+            tracker_id=2,
+            class_id=57,
+            object_type=ObjectType.COUCH,
+            confidence=0.8,
+            first_seen=0,
+            last_seen=1,
+            center=(80, 85),
+            bbox=(45, 55, 120, 110),
+            history=[(80, 85)]
+        )
+
+        first = service.process(
+            [person, couch],
+            (120, 160, 3),
+            now=0
+        )
+        states = service.process(
+            [person, couch],
+            (120, 160, 3),
+            now=0.5
+        )
+
+        self.assertFalse(first[0].on_support_surface)
+        self.assertTrue(states[0].on_support_surface)
+        self.assertEqual(states[0].support_surface_type, "couch")
+        self.assertGreater(states[0].support_overlap_ratio, 0.4)
 
     def test_loitering_and_non_person_scenarios(self):
         zone_provider = SimpleNamespace(
@@ -161,6 +228,8 @@ class BehaviorScenarioTests(unittest.TestCase):
 
     @staticmethod
     def _person(center, avg_speed, duration=1):
+        half_width = 5
+        half_height = 10
         return TrackedObject(
             tracker_id=1,
             class_id=0,
@@ -169,6 +238,12 @@ class BehaviorScenarioTests(unittest.TestCase):
             first_seen=0,
             last_seen=duration,
             center=center,
+            bbox=(
+                center[0] - half_width,
+                center[1] - half_height,
+                center[0] + half_width,
+                center[1] + half_height
+            ),
             history=[center],
             speed=avg_speed,
             avg_speed=avg_speed,

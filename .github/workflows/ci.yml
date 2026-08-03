@@ -21,6 +21,8 @@ jobs:
           package-manager-cache: false
       - name: Install test dependencies
         run: python -m pip install -r requirements-test.txt
+      - name: Scan tracked files for secrets
+        run: python scripts/scan_secrets.py
       - name: Run regression tests with coverage
         run: |
           coverage run --source=ai -m unittest discover -s tests -v
@@ -43,7 +45,7 @@ jobs:
       - name: Validate Docker Compose
         env:
           POSTGRES_PASSWORD: ci-password
-          AUTH_PASSWORD: ci-password
+          AUTH_PASSWORD: ci-password-with-12-characters
           AUTH_SECRET: ci-secret-with-more-than-32-characters
           METRICS_TOKEN: ci-metrics-token-with-more-than-32-characters
           SECURITY_AI_DOMAIN: security-ai.example.com

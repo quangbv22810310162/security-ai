@@ -33,6 +33,9 @@ class TrackedObject:
 
     in_restricted_zone: bool = False
     in_safe_lying_zone: bool = False
+    on_support_surface: bool = False
+    support_surface_type: str | None = None
+    support_overlap_ratio: float = 0.0
     in_climb_zone: bool = False
     is_loitering: bool = False
     wrong_way: bool = False

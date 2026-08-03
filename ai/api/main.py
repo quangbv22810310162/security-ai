@@ -1,5 +1,4 @@
 import asyncio
-import ipaddress
 import json
 import secrets
 import sys
@@ -7,6 +6,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
+from typing import Annotated, Literal
 
 import httpx
 
@@ -21,12 +21,13 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect
 )
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import (
     FileResponse,
     JSONResponse,
     StreamingResponse
 )
-from pydantic import BaseModel, Field
+from pydantic import BeforeValidator, Field, StringConstraints
 
 from api.camera_registry import CameraRegistry
 from api.camera_assets import create_camera_assets_router
@@ -68,9 +69,21 @@ from auth.firebase_auth_service import (
 from auth.firebase_auth_proxy import (
     REQUEST_HEADERS as FIREBASE_PROXY_REQUEST_HEADERS,
     RESPONSE_EXCLUDED_HEADERS as FIREBASE_PROXY_RESPONSE_EXCLUDED_HEADERS,
-    response_header as firebase_proxy_response_header
+    response_header as firebase_proxy_response_header,
+    without_cookies as firebase_proxy_without_cookies
 )
 from settings.app_settings import AppSettings
+from security.http_protection import (
+    RequestProtectionMiddleware,
+    SlidingWindowRateLimiter,
+    client_ip_from_scope
+)
+from security.input_validation import (
+    StrictRequestModel,
+    clean_multiline,
+    clean_single_line,
+    validate_secret_value
+)
 
 
 SNAPSHOT_DIR = (
@@ -82,6 +95,8 @@ RECORDINGS_DIR = (
     Path(__file__).resolve().parents[1]
     / "recordings"
 )
+
+AppSettings.validate_security()
 
 event_bus = EventBus()
 ws_manager = WebSocketManager()
@@ -140,6 +155,29 @@ app.include_router(
     )
 )
 
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_error_handler(request, error):
+    errors = []
+
+    for item in error.errors():
+        location = [str(part) for part in item.get("loc", [])]
+        errors.append(
+            {
+                "location": ".".join(location),
+                "message": item.get("msg", "Dữ liệu không hợp lệ."),
+                "type": item.get("type", "validation_error")
+            }
+        )
+
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": "Dữ liệu yêu cầu không hợp lệ.",
+            "errors": errors
+        }
+    )
+
 auth_service = AuthService()
 firebase_auth_service = FirebaseAuthService(AppSettings)
 
@@ -167,105 +205,211 @@ risk_explainer = RiskExplainer()
 timeline_narrator = TimelineNarrator()
 daily_report_service = DailyReportService()
 daily_report_exporter = DailyReportExporter()
+websocket_rate_limiter = SlidingWindowRateLimiter(
+    AppSettings.API_RATE_LIMIT_MAX_KEYS
+)
 
-class AskRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=2000)
-    camera_id: str | None = None
-
-
-class LoginRequest(BaseModel):
-    username: str
-    password: str
+def clean_optional_single_line(value):
+    return clean_single_line(value, allow_empty=True)
 
 
-class RegistrationRequest(BaseModel):
-    username: str
-    password: str
-    registration_code: str = ""
+def clean_optional_multiline(value):
+    return clean_multiline(value, allow_empty=True)
 
 
-class ChangePasswordRequest(BaseModel):
-    current_password: str
-    new_password: str
+SingleLineText = Annotated[str, BeforeValidator(clean_single_line)]
+OptionalSingleLineText = Annotated[
+    str,
+    BeforeValidator(clean_optional_single_line)
+]
+MultilineText = Annotated[str, BeforeValidator(clean_multiline)]
+OptionalMultilineText = Annotated[
+    str,
+    BeforeValidator(clean_optional_multiline)
+]
+SecretText = Annotated[str, BeforeValidator(validate_secret_value)]
+CameraId = Annotated[
+    SingleLineText,
+    StringConstraints(
+        min_length=1,
+        max_length=64,
+        pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$"
+    )
+]
+DateText = Annotated[
+    SingleLineText,
+    StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")
+]
+Username = Annotated[
+    SingleLineText,
+    StringConstraints(min_length=3, max_length=32)
+]
 
 
-class FirebaseSessionRequest(BaseModel):
-    id_token: str
+class AskRequest(StrictRequestModel):
+    question: Annotated[
+        MultilineText,
+        StringConstraints(min_length=1, max_length=2000)
+    ]
+    camera_id: CameraId | None = None
 
 
-class UserUpdateRequest(BaseModel):
-    role: str
+class LoginRequest(StrictRequestModel):
+    username: Username
+    password: Annotated[
+        SecretText,
+        StringConstraints(min_length=1, max_length=128)
+    ]
+
+
+class RegistrationRequest(StrictRequestModel):
+    username: Username
+    password: Annotated[
+        SecretText,
+        StringConstraints(min_length=10, max_length=128)
+    ]
+    registration_code: Annotated[
+        SecretText,
+        StringConstraints(max_length=256)
+    ] = ""
+    display_name: Annotated[
+        OptionalSingleLineText,
+        StringConstraints(max_length=80)
+    ] = ""
+
+
+class ChangePasswordRequest(StrictRequestModel):
+    current_password: Annotated[
+        SecretText,
+        StringConstraints(min_length=1, max_length=128)
+    ]
+    new_password: Annotated[
+        SecretText,
+        StringConstraints(min_length=10, max_length=128)
+    ]
+
+
+class FirebaseSessionRequest(StrictRequestModel):
+    id_token: Annotated[
+        SecretText,
+        StringConstraints(min_length=20, max_length=12000)
+    ]
+    mode: Literal["login", "register"] = "login"
+    display_name: Annotated[
+        OptionalSingleLineText,
+        StringConstraints(max_length=80)
+    ] = ""
+
+
+class UserUpdateRequest(StrictRequestModel):
+    display_name: Annotated[
+        OptionalSingleLineText,
+        StringConstraints(max_length=80)
+    ] = ""
+    role: Literal["admin", "operator", "viewer"]
     is_active: bool
-    camera_ids: list[str] = Field(default_factory=list)
+    camera_ids: list[CameraId] = Field(
+        default_factory=list,
+        max_length=100
+    )
 
 
-class AdminUserCreateRequest(BaseModel):
-    username: str
-    temporary_password: str = Field(min_length=10, max_length=128)
-    role: str = "viewer"
-    camera_ids: list[str] = Field(default_factory=list)
+class AdminUserCreateRequest(StrictRequestModel):
+    username: Username
+    display_name: Annotated[
+        OptionalSingleLineText,
+        StringConstraints(max_length=80)
+    ] = ""
+    temporary_password: Annotated[
+        SecretText,
+        StringConstraints(min_length=10, max_length=128)
+    ]
+    role: Literal["admin", "operator", "viewer"] = "viewer"
+    camera_ids: list[CameraId] = Field(
+        default_factory=list,
+        max_length=100
+    )
 
 
-class AdminPasswordResetRequest(BaseModel):
-    temporary_password: str = Field(min_length=10, max_length=128)
+class AdminPasswordResetRequest(StrictRequestModel):
+    temporary_password: Annotated[
+        SecretText,
+        StringConstraints(min_length=10, max_length=128)
+    ]
 
 
-class AlertReviewRequest(BaseModel):
-    review_status: str
-    note: str = Field(default="", max_length=500)
+class AlertReviewRequest(StrictRequestModel):
+    review_status: Literal[
+        "new",
+        "acknowledged",
+        "resolved",
+        "false_positive"
+    ]
+    note: Annotated[
+        OptionalMultilineText,
+        StringConstraints(max_length=500)
+    ] = ""
 
 
-class ZonePointRequest(BaseModel):
+class ZonePointRequest(StrictRequestModel):
     x: float = Field(ge=0, le=1)
     y: float = Field(ge=0, le=1)
 
 
-class CameraZoneRequest(BaseModel):
-    name: str = Field(default="Vùng cấm", min_length=1, max_length=64)
-    type: str = Field(
-        default="restricted",
-        pattern="^(restricted|safe_lying|climb)$"
-    )
+class CameraZoneRequest(StrictRequestModel):
+    name: Annotated[
+        SingleLineText,
+        StringConstraints(min_length=1, max_length=64)
+    ] = "Vùng cấm"
+    type: Literal["restricted", "safe_lying", "climb"] = "restricted"
     points: list[ZonePointRequest] = Field(min_length=3, max_length=20)
 
 
-class CameraZonesReplaceRequest(BaseModel):
+class CameraZonesReplaceRequest(StrictRequestModel):
     zones: list[CameraZoneRequest] = Field(default_factory=list, max_length=5)
 
 
-class NotificationSubscriptionRequest(BaseModel):
-    camera_id: str = Field(min_length=1, max_length=64)
-    channel: str = Field(min_length=1, max_length=32)
-    destination: str = Field(min_length=1, max_length=128)
-    minimum_risk: str = Field(default="high", max_length=32)
+class NotificationSubscriptionRequest(StrictRequestModel):
+    camera_id: CameraId
+    channel: Literal["telegram", "zalo"]
+    destination: Annotated[
+        SingleLineText,
+        StringConstraints(min_length=1, max_length=128)
+    ]
+    minimum_risk: Literal["medium", "high", "critical"] = "high"
     is_active: bool = False
 
 
-class NotificationTestRequest(BaseModel):
-    camera_id: str = Field(min_length=1, max_length=64)
-    channel: str = Field(min_length=1, max_length=32)
-    destination: str = Field(min_length=1, max_length=128)
+class NotificationTestRequest(StrictRequestModel):
+    camera_id: CameraId
+    channel: Literal["telegram", "zalo"]
+    destination: Annotated[
+        SingleLineText,
+        StringConstraints(min_length=1, max_length=128)
+    ]
 
 
-class PushSubscriptionRequest(BaseModel):
-    camera_id: str = Field(min_length=1, max_length=64)
+class PushSubscriptionRequest(StrictRequestModel):
+    camera_id: CameraId
     device_id: str = Field(
         min_length=16,
         max_length=64,
         pattern=r"^[A-Za-z0-9_-]+$"
     )
-    registration_target: str = Field(min_length=20, max_length=4096)
-    device_name: str = Field(
-        default="Web browser",
-        min_length=1,
-        max_length=128
-    )
-    platform: str = Field(default="web", max_length=32)
-    minimum_risk: str = Field(default="high", max_length=32)
+    registration_target: Annotated[
+        SecretText,
+        StringConstraints(min_length=20, max_length=4096)
+    ]
+    device_name: Annotated[
+        SingleLineText,
+        StringConstraints(min_length=1, max_length=128)
+    ] = "Web browser"
+    platform: Literal["web", "android", "ios"] = "web"
+    minimum_risk: Literal["medium", "high", "critical"] = "high"
 
 
-class PushDeviceRequest(BaseModel):
-    camera_id: str = Field(min_length=1, max_length=64)
+class PushDeviceRequest(StrictRequestModel):
+    camera_id: CameraId
     device_id: str = Field(
         min_length=16,
         max_length=64,
@@ -377,6 +521,12 @@ async def authentication_middleware(request, call_next):
     return await call_next(request)
 
 
+app.add_middleware(
+    RequestProtectionMiddleware,
+    settings=AppSettings
+)
+
+
 async def websocket_state_handler(event_type, payload):
     await ws_manager.broadcast(payload)
 
@@ -389,7 +539,13 @@ event_bus.subscribe(websocket_state_handler)
     methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
     include_in_schema=False
 )
-async def firebase_auth_proxy(auth_path, request: Request):
+async def firebase_auth_proxy(auth_path: str, request: Request):
+    if len(auth_path) > 512 or "\x00" in auth_path:
+        raise HTTPException(
+            status_code=400,
+            detail="Đường dẫn xác thực không hợp lệ."
+        )
+
     upstream_origin = AppSettings.FIREBASE_AUTH_PROXY_TARGET
 
     if not upstream_origin:
@@ -404,6 +560,16 @@ async def firebase_auth_proxy(auth_path, request: Request):
         for name, value in request.headers.items()
         if name.lower() in FIREBASE_PROXY_REQUEST_HEADERS
     }
+    forwarded_cookies = firebase_proxy_without_cookies(
+        request_headers.get("cookie", ""),
+        {auth_service.cookie_name}
+    )
+
+    if forwarded_cookies:
+        request_headers["cookie"] = forwarded_cookies
+    else:
+        request_headers.pop("cookie", None)
+
     proxy_client = request.app.state.firebase_auth_proxy_client
 
     try:
@@ -516,22 +682,10 @@ def metrics(request: Request):
 
 
 def client_id(request):
-    direct_client = (
-        request.client.host
-        if request.client is not None
-        else "unknown"
+    return client_ip_from_scope(
+        request.scope,
+        AppSettings.TRUST_PROXY_HEADERS
     )
-
-    if not AppSettings.TRUST_PROXY_HEADERS:
-        return direct_client
-
-    forwarded_for = request.headers.get("x-forwarded-for", "")
-    candidate = forwarded_for.split(",", 1)[0].strip()
-
-    try:
-        return str(ipaddress.ip_address(candidate))
-    except ValueError:
-        return direct_client
 
 
 def set_auth_cookie(response, identity):
@@ -738,7 +892,8 @@ def register(
             registration.username,
             registration.password,
             registration.registration_code,
-            client_id(request)
+            client_id(request),
+            display_name=registration.display_name
         )
     except RegistrationError as error:
         raise HTTPException(
@@ -790,7 +945,11 @@ def firebase_session(
         claims = firebase_auth_service.verify_id_token(
             firebase_request.id_token
         )
-        identity = auth_service.authenticate_firebase(claims)
+        identity = auth_service.authenticate_firebase(
+            claims,
+            mode=firebase_request.mode,
+            display_name=firebase_request.display_name
+        )
     except (
         FirebaseAuthenticationError,
         RegistrationError
@@ -876,7 +1035,8 @@ def create_admin_user(
             user_create.username,
             user_create.temporary_password,
             user_create.role,
-            user_create.camera_ids
+            user_create.camera_ids,
+            display_name=user_create.display_name
         )
     except RegistrationError as error:
         raise HTTPException(
@@ -891,6 +1051,7 @@ def create_admin_user(
         user["user_id"],
         details={
             "username": user["username"],
+            "display_name": user["display_name"],
             "role": user["role"],
             "camera_ids": user["camera_ids"]
         }
@@ -914,7 +1075,8 @@ def update_admin_user(
             user_id,
             user_update.role,
             user_update.is_active,
-            user_update.camera_ids
+            user_update.camera_ids,
+            display_name=user_update.display_name
         )
     except RegistrationError as error:
         raise HTTPException(
@@ -929,6 +1091,7 @@ def update_admin_user(
         user_id,
         details={
             "username": user["username"],
+            "display_name": user["display_name"],
             "role": user["role"],
             "is_active": user["is_active"],
             "camera_ids": user["camera_ids"]
@@ -1094,12 +1257,12 @@ def cameras(request: Request):
 
 
 @app.get("/cameras/{camera_id}/health")
-def camera_health(camera_id: str):
+def camera_health(camera_id: CameraId):
     return require_camera(camera_id).health()
 
 
 @app.get("/cameras/{camera_id}/state")
-def camera_state(camera_id: str):
+def camera_state(camera_id: CameraId):
     require_camera(camera_id)
     state = RuntimeState.get(camera_id)
 
@@ -1113,7 +1276,7 @@ def camera_state(camera_id: str):
 
 
 @app.get("/cameras/{camera_id}/video_feed")
-def camera_video_feed(camera_id: str):
+def camera_video_feed(camera_id: CameraId):
     stream = require_camera(camera_id)
     return StreamingResponse(
         stream.generate_frames(),
@@ -1121,8 +1284,27 @@ def camera_video_feed(camera_id: str):
     )
 
 
+@app.get("/cameras/{camera_id}/frame.jpg")
+def camera_current_frame(camera_id: CameraId):
+    stream = require_camera(camera_id)
+    return Response(
+        content=stream.current_frame(),
+        media_type="image/jpeg",
+        headers={
+            "Cache-Control": (
+                "private, no-store, no-cache, must-revalidate, max-age=0"
+            ),
+            "CDN-Cache-Control": "no-store",
+            "Cloudflare-CDN-Cache-Control": "no-store",
+            "Pragma": "no-cache",
+            "Expires": "0",
+            "X-Content-Type-Options": "nosniff"
+        }
+    )
+
+
 @app.post("/cameras/{camera_id}/restart")
-async def restart_camera(camera_id: str, request: Request):
+async def restart_camera(camera_id: CameraId, request: Request):
     require_role(request, "admin")
     stream = require_camera(camera_id)
     await asyncio.to_thread(stream.stop)
@@ -1142,7 +1324,7 @@ async def restart_camera(camera_id: str, request: Request):
 
 
 @app.get("/cameras/{camera_id}/zones")
-def camera_zones(camera_id: str, request: Request):
+def camera_zones(camera_id: CameraId, request: Request):
     require_camera(camera_id)
     require_role(request, "admin", "operator", "viewer")
     return {
@@ -1153,7 +1335,7 @@ def camera_zones(camera_id: str, request: Request):
 
 @app.put("/cameras/{camera_id}/zones")
 def replace_camera_zones(
-    camera_id: str,
+    camera_id: CameraId,
     zone_request: CameraZonesReplaceRequest,
     request: Request
 ):
@@ -1185,7 +1367,7 @@ def replace_camera_zones(
 @app.get("/notifications/subscriptions")
 def notification_subscriptions(
     request: Request,
-    camera_id: str
+    camera_id: CameraId
 ):
     identity = require_role(request, "admin", "operator", "viewer")
     camera_id = scoped_camera_id(request, camera_id)
@@ -1332,7 +1514,7 @@ def push_configuration(request: Request):
 @app.get("/push/subscriptions")
 def push_subscriptions(
     request: Request,
-    camera_id: str
+    camera_id: CameraId
 ):
     identity = require_role(request, "admin", "operator", "viewer")
     camera_id = scoped_camera_id(request, camera_id)
@@ -1518,7 +1700,7 @@ def app_icon():
 def latest_alerts(
     request: Request,
     limit: int = Query(default=10, ge=1, le=100),
-    camera_id: str | None = None
+    camera_id: CameraId | None = None
 ):
     camera_id = scoped_camera_id(request, camera_id)
     rows = alert_reader.get_latest(limit, camera_id)
@@ -1604,7 +1786,7 @@ def review_alert(
 @app.get("/analytics/risk-summary")
 def risk_summary(
     request: Request,
-    camera_id: str | None = None
+    camera_id: CameraId | None = None
 ):
     camera_id = scoped_camera_id(request, camera_id)
     rows = report_repository.count_by_risk(camera_id)
@@ -1624,7 +1806,7 @@ def risk_summary(
 @app.get("/analytics/ai-quality")
 def ai_quality(
     request: Request,
-    camera_id: str | None = None,
+    camera_id: CameraId | None = None,
     days: int = Query(default=30, ge=1, le=365)
 ):
     camera_id = scoped_camera_id(request, camera_id)
@@ -1634,7 +1816,7 @@ def ai_quality(
 @app.get("/reports/current")
 def current_report(
     request: Request,
-    camera_id: str | None = None
+    camera_id: CameraId | None = None
 ):
     camera_id = scoped_camera_id(request, camera_id)
     return incident_report_service.build_from_state(
@@ -1645,7 +1827,7 @@ def current_report(
 @app.post("/reports/save")
 def save_report(
     request: Request,
-    camera_id: str | None = None
+    camera_id: CameraId | None = None
 ):
     require_role(request, "admin", "operator")
     camera_id = scoped_camera_id(request, camera_id)
@@ -1668,7 +1850,7 @@ def save_report(
 def latest_reports(
     request: Request,
     limit: int = Query(default=20, ge=1, le=100),
-    camera_id: str | None = None
+    camera_id: CameraId | None = None
 ):
     camera_id = scoped_camera_id(request, camera_id)
     rows = report_repository.get_latest(limit, camera_id)
@@ -1766,7 +1948,7 @@ def ask_assistant(request: AskRequest, http_request: Request):
 @app.post("/assistant/clear-memory")
 def clear_assistant_memory(
     request: Request,
-    camera_id: str | None = None
+    camera_id: CameraId | None = None
 ):
     camera_id = scoped_camera_id(request, camera_id)
     memory_scope = assistant_memory_scope(request, camera_id)
@@ -1780,7 +1962,7 @@ def clear_assistant_memory(
 @app.get("/assistant/session-summary")
 def assistant_session_summary(
     request: Request,
-    camera_id: str | None = None
+    camera_id: CameraId | None = None
 ):
     camera_id = scoped_camera_id(request, camera_id)
     memory_scope = assistant_memory_scope(request, camera_id)
@@ -1793,7 +1975,7 @@ def assistant_session_summary(
 @app.get("/assistant/session-summary/ai")
 def assistant_session_summary_ai(
     request: Request,
-    camera_id: str | None = None
+    camera_id: CameraId | None = None
 ):
     camera_id = scoped_camera_id(request, camera_id)
     memory_scope = assistant_memory_scope(request, camera_id)
@@ -1857,7 +2039,7 @@ def investigate_report(report_id: int, request: Request):
 @app.get("/assistant/explain-risk")
 def explain_risk(
     request: Request,
-    camera_id: str | None = None
+    camera_id: CameraId | None = None
 ):
     camera_id = scoped_camera_id(request, camera_id)
     prompt = risk_explainer.build_prompt(
@@ -1884,7 +2066,7 @@ def explain_risk(
 @app.get("/assistant/timeline-narrative")
 def timeline_narrative(
     request: Request,
-    camera_id: str | None = None
+    camera_id: CameraId | None = None
 ):
     camera_id = scoped_camera_id(request, camera_id)
     prompt = timeline_narrator.build_prompt(
@@ -1911,9 +2093,9 @@ def timeline_narrative(
 @app.get("/assistant/search-incidents")
 def search_incidents(
     request: Request,
-    risk: str = "HIGH",
+    risk: Literal["HIGH", "MEDIUM", "LOW"] = "HIGH",
     limit: int = Query(default=10, ge=1, le=100),
-    camera_id: str | None = None
+    camera_id: CameraId | None = None
 ):
     camera_id = scoped_camera_id(request, camera_id)
     risk = risk.upper()
@@ -1949,7 +2131,7 @@ def search_incidents(
 @app.get("/assistant/daily-report")
 def daily_report(
     request: Request,
-    camera_id: str | None = None
+    camera_id: CameraId | None = None
 ):
     camera_id = scoped_camera_id(request, camera_id)
     rows = report_repository.get_all_latest(50, camera_id)
@@ -1977,7 +2159,7 @@ def daily_report(
 @app.get("/assistant/daily-report/pdf")
 def daily_report_pdf(
     request: Request,
-    camera_id: str | None = None
+    camera_id: CameraId | None = None
 ):
     camera_id = scoped_camera_id(request, camera_id)
     rows = report_repository.get_all_latest(50, camera_id)
@@ -2007,6 +2189,20 @@ def daily_report_pdf(
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
+    websocket_client_id = client_ip_from_scope(
+        websocket.scope,
+        AppSettings.TRUST_PROXY_HEADERS
+    )
+    connection_limit = websocket_rate_limiter.consume(
+        f"websocket-connect:{websocket_client_id}",
+        AppSettings.WEBSOCKET_RATE_LIMIT_CONNECTIONS,
+        AppSettings.WEBSOCKET_RATE_LIMIT_WINDOW_SECONDS
+    )
+
+    if not connection_limit.allowed:
+        await websocket.close(code=1013)
+        return
+
     identity = auth_service.verify_token(
         websocket.cookies.get(auth_service.cookie_name)
     )
@@ -2024,8 +2220,27 @@ async def websocket_endpoint(websocket: WebSocket):
 
     try:
         while True:
-            await websocket.receive_text()
+            message = await websocket.receive_text()
+
+            if (
+                len(message.encode("utf-8"))
+                > AppSettings.WEBSOCKET_MAX_MESSAGE_BYTES
+            ):
+                await websocket.close(code=1009)
+                break
+
+            message_limit = websocket_rate_limiter.consume(
+                f"websocket-message:{websocket_client_id}",
+                AppSettings.WEBSOCKET_RATE_LIMIT_MESSAGES,
+                AppSettings.WEBSOCKET_RATE_LIMIT_WINDOW_SECONDS
+            )
+
+            if not message_limit.allowed:
+                await websocket.close(code=1013)
+                break
     except WebSocketDisconnect:
+        pass
+    finally:
         ws_manager.disconnect(websocket)
 
 
@@ -2054,7 +2269,9 @@ def get_latest_snapshot():
     )
 
 @app.get("/snapshots/latest-list")
-def get_latest_snapshots(limit: int = 10):
+def get_latest_snapshots(
+    limit: int = Query(default=10, ge=1, le=100)
+):
     snapshot_dir = (
         Path(__file__).resolve().parents[1]
         / "snapshots"
@@ -2100,7 +2317,7 @@ def get_recording_dates():
 
 
 @app.get("/recordings/list")
-def list_recordings(date: str):
+def list_recordings(date: DateText):
     try:
         datetime.strptime(date, "%Y-%m-%d")
     except ValueError:
@@ -2146,7 +2363,7 @@ def list_recordings(date: str):
 
 
 @app.get("/recordings/play/{date}/{filename}")
-def play_recording(date: str, filename: str):
+def play_recording(date: DateText, filename: str):
     try:
         datetime.strptime(date, "%Y-%m-%d")
     except ValueError:
@@ -2157,7 +2374,10 @@ def play_recording(date: str, filename: str):
 
     safe_filename = Path(filename).name
 
-    if not safe_filename.lower().endswith(".mp4"):
+    if (
+        safe_filename != filename
+        or not safe_filename.lower().endswith(".mp4")
+    ):
         raise HTTPException(
             status_code=400,
             detail="Tệp video không hợp lệ."
@@ -2183,8 +2403,9 @@ def play_recording(date: str, filename: str):
     )
 
 @app.get("/snapshots/list")
-def list_snapshots(limit: int = 10):
-    limit = max(1, min(limit, 100))
+def list_snapshots(
+    limit: int = Query(default=10, ge=1, le=100)
+):
 
     if not SNAPSHOT_DIR.exists():
         return {

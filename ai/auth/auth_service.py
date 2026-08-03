@@ -6,6 +6,7 @@ import re
 import secrets
 import threading
 import time
+import unicodedata
 
 from auth.password_hasher import PasswordHasher
 from auth.user_repository import UserRepository
@@ -27,7 +28,13 @@ class AuthService:
 
     def __init__(self):
         self.enabled = AppSettings.AUTH_ENABLED
-        self.secret = AppSettings.AUTH_SECRET.encode("utf-8")
+        configured_secret = AppSettings.AUTH_SECRET
+        self.uses_ephemeral_secret = not bool(configured_secret)
+        self.secret = (
+            configured_secret.encode("utf-8")
+            if configured_secret
+            else secrets.token_bytes(32)
+        )
         self.session_seconds = AppSettings.AUTH_SESSION_SECONDS
         self.cookie_name = AppSettings.AUTH_COOKIE_NAME
         self.cookie_secure = AppSettings.AUTH_COOKIE_SECURE
@@ -42,7 +49,7 @@ class AuthService:
         self.password_hasher = PasswordHasher()
         self.user_repository = UserRepository()
         self.dummy_password_hash = self.password_hasher.hash(
-            "security-ai-dummy-password"
+            secrets.token_urlsafe(32)
         )
 
         self.failed_attempts = {}
@@ -92,7 +99,8 @@ class AuthService:
         username,
         password,
         registration_code="",
-        client_id="unknown"
+        client_id="unknown",
+        display_name=None
     ):
         if not self.enabled:
             raise RegistrationError(
@@ -109,27 +117,31 @@ class AuthService:
             )
 
         normalized_username = self._validate_username(username)
+        normalized_display_name = self._validate_display_name(
+            display_name or normalized_username
+        )
         self._validate_password(password)
 
         with self.registration_lock:
             setup_required = self.user_repository.count() == 0
 
             if not setup_required and not self.public_registration:
-                    self._validate_registration_code(
-                        registration_code,
-                        attempt_key
+                self._validate_registration_code(
+                    registration_code,
+                    attempt_key
                 )
 
             role = "admin" if setup_required else "viewer"
             user = self.user_repository.create(
                 normalized_username,
                 self.password_hasher.hash(password),
-                role
+                role,
+                display_name=normalized_display_name
             )
 
             if user is None:
                 raise RegistrationError(
-                    "Username already exists.",
+                    "Tài khoản hoặc tên hiển thị đã tồn tại.",
                     status_code=409
                 )
 
@@ -142,7 +154,19 @@ class AuthService:
         self._clear_failures(attempt_key)
         return self._identity_from_user(user)
 
-    def authenticate_firebase(self, claims):
+    def authenticate_firebase(
+        self,
+        claims,
+        mode="login",
+        display_name=""
+    ):
+        normalized_mode = str(mode or "login").strip().lower()
+
+        if normalized_mode not in {"login", "register"}:
+            raise RegistrationError(
+                "Thao tác Firebase không hợp lệ."
+            )
+
         firebase_uid = str(claims.get("uid", "")).strip()
 
         if not firebase_uid:
@@ -168,6 +192,24 @@ class AuthService:
         user = self.user_repository.get_by_firebase_uid(firebase_uid)
 
         if user is None:
+            if normalized_mode != "register":
+                raise RegistrationError(
+                    "Tài khoản này chưa được đăng ký. Hãy chọn đăng ký.",
+                    status_code=404
+                )
+
+            normalized_display_name = self._validate_display_name(
+                display_name
+            )
+
+            if self.user_repository.get_by_display_name(
+                normalized_display_name
+            ) is not None:
+                raise RegistrationError(
+                    "Tên hiển thị đã được sử dụng.",
+                    status_code=409
+                )
+
             username = self._firebase_username(
                 email,
                 phone_number,
@@ -179,6 +221,7 @@ class AuthService:
                     secrets.token_urlsafe(32)
                 ),
                 role="viewer",
+                display_name=normalized_display_name,
                 email=email,
                 phone_number=phone_number,
                 firebase_uid=firebase_uid,
@@ -187,7 +230,7 @@ class AuthService:
 
             if user is None:
                 raise RegistrationError(
-                    "Email or phone number is already linked.",
+                    "Email, số điện thoại hoặc tên hiển thị đã được liên kết.",
                     status_code=409
                 )
 
@@ -196,6 +239,12 @@ class AuthService:
                 self.default_camera_access
             )
         else:
+            if normalized_mode == "register":
+                raise RegistrationError(
+                    "Tài khoản đã tồn tại. Hãy chọn đăng nhập.",
+                    status_code=409
+                )
+
             self.user_repository.update_firebase_profile(
                 user["id"],
                 email or user.get("email"),
@@ -257,22 +306,33 @@ class AuthService:
             for user in self.user_repository.list_users()
         ]
 
-    def create_user(self, username, password, role, camera_ids):
+    def create_user(
+        self,
+        username,
+        password,
+        role,
+        camera_ids,
+        display_name=None
+    ):
         if role not in VALID_ROLES:
             raise RegistrationError("Vai trò người dùng không hợp lệ.")
 
         normalized_username = self._validate_username(username)
+        normalized_display_name = self._validate_display_name(
+            display_name or normalized_username
+        )
         self._validate_password(password)
         user = self.user_repository.create(
             normalized_username,
             self.password_hasher.hash(password),
             role,
+            display_name=normalized_display_name,
             must_change_password=True
         )
 
         if user is None:
             raise RegistrationError(
-                "Username already exists.",
+                "Tài khoản hoặc tên hiển thị đã tồn tại.",
                 status_code=409
             )
 
@@ -290,7 +350,8 @@ class AuthService:
         user_id,
         role,
         is_active,
-        camera_ids
+        camera_ids,
+        display_name=None
     ):
         if role not in VALID_ROLES:
             raise RegistrationError("Vai trò người dùng không hợp lệ.")
@@ -301,6 +362,22 @@ class AuthService:
             raise RegistrationError(
                 "Không tìm thấy người dùng.",
                 status_code=404
+            )
+
+        normalized_display_name = self._validate_display_name(
+            display_name or user.get("display_name") or user["username"]
+        )
+        display_name_owner = self.user_repository.get_by_display_name(
+            normalized_display_name
+        )
+
+        if (
+            display_name_owner is not None
+            and display_name_owner["id"] != user_id
+        ):
+            raise RegistrationError(
+                "Tên hiển thị đã được sử dụng.",
+                status_code=409
             )
 
         if (
@@ -325,7 +402,16 @@ class AuthService:
                 status_code=409
             )
 
-        self.user_repository.update_user(user_id, role, is_active)
+        if not self.user_repository.update_user(
+            user_id,
+            normalized_display_name,
+            role,
+            is_active
+        ):
+            raise RegistrationError(
+                "Không thể cập nhật tên hiển thị.",
+                status_code=409
+            )
         self.user_repository.set_camera_access(user_id, camera_ids)
         return self._public_user(
             self.user_repository.get_by_id(user_id)
@@ -473,18 +559,17 @@ class AuthService:
             and self.user_repository.count() == 0
         )
 
-        if self.enabled and len(self.secret) < 32:
+        if self.enabled and self.uses_ephemeral_secret:
+            warnings.append(
+                "AUTH_SECRET is not configured; sessions reset on restart."
+            )
+        elif self.enabled and len(self.secret) < 32:
             warnings.append(
                 "AUTH_SECRET should contain at least 32 characters."
             )
 
         if setup_required:
             warnings.append("Create the first administrator account.")
-
-        if self.enabled and AppSettings.AUTH_PASSWORD == "123456":
-            warnings.append(
-                "The default admin password is for development only."
-            )
 
         return {
             "enabled": self.enabled,
@@ -511,15 +596,16 @@ class AuthService:
 
         password = AppSettings.AUTH_PASSWORD
 
-        if password in {"", "change-this-password"}:
+        if not password:
             return
 
         if (
             AppSettings.ENVIRONMENT == "production"
-            and password == "123456"
+            and len(password) < 12
         ):
             raise ValueError(
-                "AUTH_PASSWORD=123456 is not allowed in production."
+                "AUTH_PASSWORD must contain at least 12 characters in "
+                "production."
             )
 
         username = self._validate_username(AppSettings.AUTH_USERNAME)
@@ -531,7 +617,8 @@ class AuthService:
             username=username,
             password_hash=self.password_hasher.hash(password),
             role="admin",
-            must_change_password=(password == "123456")
+            display_name=username,
+            must_change_password=False
         )
 
     def _validate_registration_code(self, code, client_id):
@@ -578,6 +665,9 @@ class AuthService:
         return {
             "user_id": user["id"],
             "username": user["username"],
+            "display_name": (
+                user.get("display_name") or user["username"]
+            ),
             "role": user["role"],
             "email": user.get("email"),
             "phone_number": user.get("phone_number"),
@@ -603,6 +693,7 @@ class AuthService:
         return {
             "user_id": 0,
             "username": "anonymous",
+            "display_name": "Khách",
             "role": "admin",
             "email": None,
             "phone_number": None,
@@ -665,6 +756,31 @@ class AuthService:
             raise RegistrationError(
                 "Password must contain 10-128 characters."
             )
+
+    @staticmethod
+    def _validate_display_name(display_name):
+        normalized = unicodedata.normalize(
+            "NFC",
+            " ".join(str(display_name or "").split())
+        )
+
+        if len(normalized) < 2 or len(normalized) > 80:
+            raise RegistrationError(
+                "Tên hiển thị phải có từ 2 đến 80 ký tự."
+            )
+
+        allowed_symbols = {" ", ".", "_", "-", "'"}
+
+        if any(
+            not character.isalnum()
+            and character not in allowed_symbols
+            for character in normalized
+        ):
+            raise RegistrationError(
+                "Tên hiển thị chứa ký tự không hợp lệ."
+            )
+
+        return normalized
 
     @staticmethod
     def _encode_json(value):

@@ -6,7 +6,10 @@
 - RBAC `admin`, `operator`, `viewer` và ACL theo từng camera.
 - Admin tạo user, khóa/mở tài khoản, đổi role, cấp camera và reset mật khẩu tạm.
 - Operator xử lý vòng đời cảnh báo; admin xem audit log thay đổi user và cảnh báo.
-- Session HttpOnly, mật khẩu `scrypt`, rate limit và thu hồi session sau đổi/reset mật khẩu.
+- Session HttpOnly, mật khẩu `scrypt`, rate limit toàn API, auth `5 lần/15 phút` và thu hồi session sau đổi/reset mật khẩu.
+- Giới hạn payload kể cả request chunked, JSON Content-Type, kiểm tra Origin, security headers và Pydantic từ chối field thừa/ký tự điều khiển.
+- CI quét secret không lộ giá trị; lần audit ngày 03/08/2026 không phát hiện credential trong cây hiện tại hoặc lịch sử Git.
+- Firebase proxy loại session cookie nội bộ trước khi gọi upstream; Docker chỉ publish API trên `127.0.0.1`.
 - Dữ liệu alert/report tách theo camera; snapshot, recording và WebSocket áp dụng cùng ACL.
 - Bộ nhớ trợ lý AI tách theo user/camera và giới hạn số hội thoại lưu trong RAM.
 - SQLite cho local, PostgreSQL + Caddy HTTPS cho production.
@@ -30,6 +33,8 @@
 8. Kết nối `/metrics` với Prometheus/Grafana, thêm centralized logs và cảnh báo downtime.
 9. Kiểm thử tải với số camera thực tế; một camera AI worker cần ngân sách CPU/GPU riêng.
 10. Xác định chính sách lưu video, quyền riêng tư, đồng ý ghi hình và thời hạn xóa dữ liệu.
+11. Khi scale nhiều process/host, chuyển rate limiter từ RAM sang Redis để giới hạn dùng chung.
+12. Bật MFA cho quản trị viên, mã hóa snapshot/recording và chuyển secret production sang secret manager.
 
 ## Cổng chất lượng AI
 

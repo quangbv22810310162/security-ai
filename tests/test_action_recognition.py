@@ -27,13 +27,18 @@ class ActionRecognitionTests(unittest.TestCase):
             fall_aspect_ratio_threshold=1.1,
             fall_torso_angle_threshold=55,
             fall_vertical_speed_threshold=0.2,
+            fall_strong_drop_speed_threshold=0.45,
+            fall_upright_transition_seconds=1.0,
+            fall_impact_confirmation_window_seconds=0.8,
             fall_confirmation_seconds=0.4,
             fall_drop_window_seconds=2.5,
             fall_alert_hold_seconds=3,
             lying_duration_seconds=3,
             lying_max_speed_threshold=12,
             lying_motion_grace_seconds=0.5,
-            action_missing_grace_seconds=1.0
+            action_missing_grace_seconds=1.0,
+            person_bbox_edge_margin_ratio=0.02,
+            person_bbox_max_area_ratio=0.65
         )
 
     def test_bbox_motion_confirms_fall_then_lying_still(self):
@@ -102,6 +107,114 @@ class ActionRecognitionTests(unittest.TestCase):
         self.assertGreater(
             fallen.action_evidence["torso_angle_degrees"],
             80
+        )
+
+    def test_clipped_close_up_sitting_does_not_trigger_fall(self):
+        service = ActionRecognitionService(self.thresholds)
+        close_up = self._state(
+            (0, 45, 640, 480),
+            (320, 285)
+        )
+        moved_close_up = self._state(
+            (0, 100, 640, 480),
+            (320, 350)
+        )
+
+        service.process(
+            [close_up],
+            frame_shape=(480, 640, 3),
+            now=0
+        )
+        possible = service.process(
+            [moved_close_up],
+            frame_shape=(480, 640, 3),
+            now=0.2
+        )[0]
+        result = service.process(
+            [moved_close_up],
+            frame_shape=(480, 640, 3),
+            now=1
+        )[0]
+
+        self.assertEqual(possible.action, "normal")
+        self.assertEqual(result.action, "normal")
+        self.assertTrue(result.action_evidence["bbox_clipped"])
+        self.assertFalse(result.action_evidence["bbox_reliable"])
+        self.assertFalse(result.action_evidence["horizontal"])
+
+    def test_strong_drop_recovers_floor_fall_at_frame_edge(self):
+        service = ActionRecognitionService(self.thresholds)
+        standing = self._state(
+            (100, 30, 140, 190),
+            (120, 110)
+        )
+        floor_impact = self._state(
+            (80, 170, 250, 240),
+            (165, 205)
+        )
+
+        service.process(
+            [standing],
+            frame_shape=(240, 320, 3),
+            now=0
+        )
+        possible = service.process(
+            [floor_impact],
+            frame_shape=(240, 320, 3),
+            now=0.2
+        )[0]
+        self.assertEqual(possible.action, "possible_fall")
+
+        fallen = service.process(
+            [floor_impact],
+            frame_shape=(240, 320, 3),
+            now=0.7
+        )[0]
+
+        self.assertEqual(fallen.action, "fall_detected")
+        self.assertTrue(fallen.action_evidence["bbox_clipped_bottom"])
+        self.assertTrue(
+            fallen.action_evidence["clipped_bbox_horizontal"]
+        )
+
+    def test_resting_on_support_surface_does_not_trigger_fall(self):
+        service = ActionRecognitionService(self.thresholds)
+        standing = self._state(
+            (70, 20, 130, 180),
+            (100, 100)
+        )
+        resting = self._state(
+            (20, 170, 180, 250),
+            (100, 210)
+        )
+        resting.on_support_surface = True
+        resting.support_surface_type = "couch"
+        resting.support_overlap_ratio = 0.72
+
+        service.process(
+            [standing],
+            frame_shape=(400, 300, 3),
+            now=0
+        )
+        possible = service.process(
+            [resting],
+            frame_shape=(400, 300, 3),
+            now=1.5
+        )[0]
+        result = service.process(
+            [resting],
+            frame_shape=(400, 300, 3),
+            now=5
+        )[0]
+
+        self.assertEqual(possible.action, "normal")
+        self.assertEqual(result.action, "normal")
+        self.assertTrue(
+            result.action_evidence["suppressed_by_support_surface"]
+        )
+        self.assertEqual(
+            result.action_evidence["support_surface_type"],
+            "couch"
         )
 
     def test_bending_over_is_not_classified_as_fall(self):
@@ -382,6 +495,9 @@ class ActionRecognitionTests(unittest.TestCase):
             speed=0.0,
             avg_speed=0.0,
             in_safe_lying_zone=False,
+            on_support_surface=False,
+            support_surface_type=None,
+            support_overlap_ratio=0.0,
             status="normal"
         )
 
@@ -395,7 +511,9 @@ class ActionRecognitionTests(unittest.TestCase):
                 "left_shoulder": PoseKeypoint(90, 190, 0.9),
                 "right_shoulder": PoseKeypoint(90, 210, 0.9),
                 "left_hip": PoseKeypoint(170, 195, 0.9),
-                "right_hip": PoseKeypoint(170, 215, 0.9)
+                "right_hip": PoseKeypoint(170, 215, 0.9),
+                "left_knee": PoseKeypoint(230, 198, 0.9),
+                "right_knee": PoseKeypoint(230, 218, 0.9)
             }
         )
 

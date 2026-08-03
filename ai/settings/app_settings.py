@@ -117,7 +117,29 @@ class AppSettings:
 
     DETECT_CLASSES = _env_int_list(
         "DETECT_CLASSES",
-        [0, 1, 2, 3, 5, 7, 15, 16, 24, 26, 28, 43, 63, 67]
+        [
+            0, 1, 2, 3, 5, 7, 15, 16, 24, 26, 28,
+            43, 56, 57, 59, 63, 67
+        ]
+    )
+    SUPPORT_SURFACE_CLASS_IDS = _env_int_list(
+        "SUPPORT_SURFACE_CLASS_IDS",
+        [57, 59]
+    )
+    SUPPORT_SURFACE_CONFIDENCE = min(
+        1.0,
+        max(
+            0.01,
+            _env_float("SUPPORT_SURFACE_CONFIDENCE", 0.1)
+        )
+    )
+    SUPPORT_SURFACE_CONFIRMATION_SECONDS = _env_float(
+        "SUPPORT_SURFACE_CONFIRMATION_SECONDS",
+        0.4
+    )
+    SUPPORT_SURFACE_MISSING_GRACE_SECONDS = _env_float(
+        "SUPPORT_SURFACE_MISSING_GRACE_SECONDS",
+        0.5
     )
     KNIFE_CLASS_IDS = _env_int_list("KNIFE_CLASS_IDS", [43])
     GUN_CLASS_IDS = _env_int_list("GUN_CLASS_IDS", [])
@@ -197,6 +219,24 @@ class AppSettings:
         "RUNNING_SPEED_THRESHOLD",
         100
     )
+    RUNNING_MAX_ASPECT_RATIO = max(
+        0.1,
+        _env_float("RUNNING_MAX_ASPECT_RATIO", 0.95)
+    )
+    PERSON_BBOX_EDGE_MARGIN_RATIO = min(
+        0.2,
+        max(
+            0.0,
+            _env_float("PERSON_BBOX_EDGE_MARGIN_RATIO", 0.02)
+        )
+    )
+    PERSON_BBOX_MAX_AREA_RATIO = min(
+        1.0,
+        max(
+            0.1,
+            _env_float("PERSON_BBOX_MAX_AREA_RATIO", 0.65)
+        )
+    )
     MOTION_REFERENCE_WIDTH = max(
         1.0,
         _env_float("MOTION_REFERENCE_WIDTH", 640)
@@ -211,7 +251,14 @@ class AppSettings:
     )
     STANDING_DURATION_SECONDS = _env_float(
         "STANDING_DURATION_SECONDS",
-        10
+        30
+    )
+    SUPPORT_SURFACE_OVERLAP_RATIO = min(
+        1.0,
+        max(
+            0.05,
+            _env_float("SUPPORT_SURFACE_OVERLAP_RATIO", 0.3)
+        )
     )
     LOITERING_SECONDS = _env_float("LOITERING_SECONDS", 15)
     CROWD_COUNT_THRESHOLD = _env_int("CROWD_COUNT_THRESHOLD", 4)
@@ -283,6 +330,18 @@ class AppSettings:
         "FALL_VERTICAL_SPEED_THRESHOLD",
         0.22
     )
+    FALL_STRONG_DROP_SPEED_THRESHOLD = _env_float(
+        "FALL_STRONG_DROP_SPEED_THRESHOLD",
+        0.45
+    )
+    FALL_UPRIGHT_TRANSITION_SECONDS = _env_float(
+        "FALL_UPRIGHT_TRANSITION_SECONDS",
+        1.0
+    )
+    FALL_IMPACT_CONFIRMATION_WINDOW_SECONDS = _env_float(
+        "FALL_IMPACT_CONFIRMATION_WINDOW_SECONDS",
+        0.8
+    )
     FALL_CONFIRMATION_SECONDS = _env_float(
         "FALL_CONFIRMATION_SECONDS",
         0.4
@@ -338,14 +397,8 @@ class AppSettings:
 
     AUTH_ENABLED = _env_bool("AUTH_ENABLED", True)
     AUTH_USERNAME = os.getenv("AUTH_USERNAME", "admin")
-    AUTH_PASSWORD = os.getenv(
-        "AUTH_PASSWORD",
-        "123456"
-    )
-    AUTH_SECRET = os.getenv(
-        "AUTH_SECRET",
-        "development-secret-change-before-production"
-    )
+    AUTH_PASSWORD = os.getenv("AUTH_PASSWORD", "")
+    AUTH_SECRET = os.getenv("AUTH_SECRET", "")
     AUTH_REGISTRATION_CODE = os.getenv(
         "AUTH_REGISTRATION_CODE",
         ""
@@ -376,11 +429,51 @@ class AppSettings:
     )
     AUTH_RATE_LIMIT_WINDOW_SECONDS = _env_int(
         "AUTH_RATE_LIMIT_WINDOW_SECONDS",
-        300
+        900
+    )
+    API_RATE_LIMIT_REQUESTS = _env_int(
+        "API_RATE_LIMIT_REQUESTS",
+        600
+    )
+    API_RATE_LIMIT_WINDOW_SECONDS = _env_int(
+        "API_RATE_LIMIT_WINDOW_SECONDS",
+        60
+    )
+    API_RATE_LIMIT_MAX_KEYS = _env_int(
+        "API_RATE_LIMIT_MAX_KEYS",
+        20000
+    )
+    MAX_REQUEST_BODY_BYTES = _env_int(
+        "MAX_REQUEST_BODY_BYTES",
+        1048576
+    )
+    AUTH_MAX_REQUEST_BODY_BYTES = _env_int(
+        "AUTH_MAX_REQUEST_BODY_BYTES",
+        16384
+    )
+    WEBSOCKET_RATE_LIMIT_CONNECTIONS = _env_int(
+        "WEBSOCKET_RATE_LIMIT_CONNECTIONS",
+        10
+    )
+    WEBSOCKET_RATE_LIMIT_MESSAGES = _env_int(
+        "WEBSOCKET_RATE_LIMIT_MESSAGES",
+        60
+    )
+    WEBSOCKET_RATE_LIMIT_WINDOW_SECONDS = _env_int(
+        "WEBSOCKET_RATE_LIMIT_WINDOW_SECONDS",
+        60
+    )
+    WEBSOCKET_MAX_MESSAGE_BYTES = _env_int(
+        "WEBSOCKET_MAX_MESSAGE_BYTES",
+        4096
     )
     TRUST_PROXY_HEADERS = _env_bool(
         "TRUST_PROXY_HEADERS",
         False
+    )
+    SECURITY_ALLOWED_ORIGINS = _env_string_list(
+        "SECURITY_ALLOWED_ORIGINS",
+        []
     )
 
     FIREBASE_API_KEY = os.getenv("FIREBASE_API_KEY", "").strip()
@@ -454,3 +547,63 @@ class AppSettings:
         "ZALO_OA_ACCESS_TOKEN",
         ""
     ).strip()
+
+    @classmethod
+    def validate_security(cls):
+        positive_values = {
+            "API_RATE_LIMIT_REQUESTS": cls.API_RATE_LIMIT_REQUESTS,
+            "API_RATE_LIMIT_WINDOW_SECONDS": (
+                cls.API_RATE_LIMIT_WINDOW_SECONDS
+            ),
+            "AUTH_RATE_LIMIT_ATTEMPTS": cls.AUTH_RATE_LIMIT_ATTEMPTS,
+            "AUTH_RATE_LIMIT_WINDOW_SECONDS": (
+                cls.AUTH_RATE_LIMIT_WINDOW_SECONDS
+            ),
+            "MAX_REQUEST_BODY_BYTES": cls.MAX_REQUEST_BODY_BYTES,
+            "AUTH_MAX_REQUEST_BODY_BYTES": (
+                cls.AUTH_MAX_REQUEST_BODY_BYTES
+            ),
+            "WEBSOCKET_RATE_LIMIT_CONNECTIONS": (
+                cls.WEBSOCKET_RATE_LIMIT_CONNECTIONS
+            ),
+            "WEBSOCKET_RATE_LIMIT_MESSAGES": (
+                cls.WEBSOCKET_RATE_LIMIT_MESSAGES
+            ),
+            "WEBSOCKET_RATE_LIMIT_WINDOW_SECONDS": (
+                cls.WEBSOCKET_RATE_LIMIT_WINDOW_SECONDS
+            ),
+            "WEBSOCKET_MAX_MESSAGE_BYTES": (
+                cls.WEBSOCKET_MAX_MESSAGE_BYTES
+            )
+        }
+
+        for name, value in positive_values.items():
+            if int(value) <= 0:
+                raise ValueError(f"{name} must be greater than zero.")
+
+        if cls.AUTH_MAX_REQUEST_BODY_BYTES > cls.MAX_REQUEST_BODY_BYTES:
+            raise ValueError(
+                "AUTH_MAX_REQUEST_BODY_BYTES cannot exceed "
+                "MAX_REQUEST_BODY_BYTES."
+            )
+
+        if cls.ENVIRONMENT != "production":
+            return
+
+        if cls.AUTH_ENABLED and len(cls.AUTH_PASSWORD) < 12:
+            raise ValueError(
+                "AUTH_PASSWORD must contain at least 12 characters in "
+                "production."
+            )
+
+        if cls.AUTH_ENABLED and len(cls.AUTH_SECRET) < 32:
+            raise ValueError(
+                "AUTH_SECRET must contain at least 32 characters in "
+                "production."
+            )
+
+        if cls.METRICS_ENABLED and len(cls.METRICS_TOKEN) < 32:
+            raise ValueError(
+                "METRICS_TOKEN must contain at least 32 characters in "
+                "production."
+            )

@@ -23,7 +23,7 @@ class ActionState:
     confidence: float
     duration: float
     pose_available: bool
-    evidence: dict[str, float | bool | None] = field(
+    evidence: dict[str, float | bool | str | None] = field(
         default_factory=dict
     )
 
@@ -36,5 +36,10 @@ class TemporalActionState:
     horizontal_since: float | None = None
     stationary_since: float | None = None
     last_stationary_at: float | None = None
+    upright_seen_at: float | None = None
     drop_detected_until: float = 0.0
+    strong_drop_detected_until: float = 0.0
+    strong_drop_seen_at: float | None = None
+    impact_candidate_since: float | None = None
     fall_latched_until: float = 0.0
+    fall_announced: bool = False

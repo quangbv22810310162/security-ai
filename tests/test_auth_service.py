@@ -88,13 +88,86 @@ class AuthServiceTests(unittest.TestCase):
             "email": "viewer@example.com",
             "email_verified": True,
             "firebase": {"sign_in_provider": "google.com"}
-        })
+        }, mode="register", display_name="Người xem Google")
 
         with self.assertRaises(RegistrationError) as context:
             self.auth.reset_user_password(
                 {"user_id": 999},
                 identity["user_id"],
                 "temporary-password"
+            )
+
+        self.assertEqual(context.exception.status_code, 409)
+
+    def test_unknown_firebase_identity_must_register_explicitly(self):
+        claims = {
+            "uid": "new-google-user",
+            "email": "new-user@example.com",
+            "email_verified": True,
+            "firebase": {"sign_in_provider": "google.com"}
+        }
+
+        with self.assertRaises(RegistrationError) as context:
+            self.auth.authenticate_firebase(claims, mode="login")
+
+        self.assertEqual(context.exception.status_code, 404)
+        self.assertEqual(self.auth.user_repository.count(), 0)
+
+    def test_firebase_registration_requires_unique_display_name(self):
+        first_claims = {
+            "uid": "first-google-user",
+            "email": "first@example.com",
+            "email_verified": True,
+            "firebase": {"sign_in_provider": "google.com"}
+        }
+        second_claims = {
+            "uid": "second-google-user",
+            "email": "second@example.com",
+            "email_verified": True,
+            "firebase": {"sign_in_provider": "google.com"}
+        }
+        registered = self.auth.authenticate_firebase(
+            first_claims,
+            mode="register",
+            display_name="Quang Bùi"
+        )
+
+        self.assertEqual(registered["display_name"], "Quang Bùi")
+        self.assertEqual(
+            self.auth.authenticate_firebase(
+                first_claims,
+                mode="login"
+            )["user_id"],
+            registered["user_id"]
+        )
+
+        with self.assertRaises(RegistrationError) as context:
+            self.auth.authenticate_firebase(
+                second_claims,
+                mode="register",
+                display_name="quang bùi"
+            )
+
+        self.assertEqual(context.exception.status_code, 409)
+
+    def test_existing_firebase_identity_cannot_register_again(self):
+        claims = {
+            "uid": "existing-google-user",
+            "email": "existing@example.com",
+            "email_verified": True,
+            "firebase": {"sign_in_provider": "google.com"}
+        }
+        self.auth.authenticate_firebase(
+            claims,
+            mode="register",
+            display_name="Người dùng hiện có"
+        )
+
+        with self.assertRaises(RegistrationError) as context:
+            self.auth.authenticate_firebase(
+                claims,
+                mode="register",
+                display_name="Tên khác"
             )
 
         self.assertEqual(context.exception.status_code, 409)

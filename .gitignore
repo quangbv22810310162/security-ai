@@ -9,9 +9,16 @@ htmlcov/
 .vscode/
 
 # Environment
-.env
+.env*
+!.env.example
 secrets/
 *firebase*service*account*.json
+serviceAccountKey*.json
+credentials*.json
+*.pem
+*.key
+*.p12
+*.pfx
 
 # AI Models
 models/

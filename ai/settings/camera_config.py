@@ -16,8 +16,14 @@ class CameraConfig:
     source: str | int
     confidence: float
     running_speed_threshold: float
+    running_max_aspect_ratio: float
+    person_bbox_edge_margin_ratio: float
+    person_bbox_max_area_ratio: float
     standing_speed_threshold: float
     standing_duration_seconds: float
+    support_surface_overlap_ratio: float
+    support_surface_confirmation_seconds: float
+    support_surface_missing_grace_seconds: float
     loitering_seconds: float
     crowd_count_threshold: int
     crowd_confirmation_seconds: float
@@ -36,6 +42,9 @@ class CameraConfig:
     fall_aspect_ratio_threshold: float
     fall_torso_angle_threshold: float
     fall_vertical_speed_threshold: float
+    fall_strong_drop_speed_threshold: float
+    fall_upright_transition_seconds: float
+    fall_impact_confirmation_window_seconds: float
     fall_confirmation_seconds: float
     fall_drop_window_seconds: float
     fall_alert_hold_seconds: float
@@ -83,6 +92,27 @@ def _camera_config(camera_id, name, source, item=None):
             AppSettings.RUNNING_SPEED_THRESHOLD,
             0
         ),
+        running_max_aspect_ratio=_number(
+            item,
+            "running_max_aspect_ratio",
+            AppSettings.RUNNING_MAX_ASPECT_RATIO,
+            0.1,
+            5
+        ),
+        person_bbox_edge_margin_ratio=_number(
+            item,
+            "person_bbox_edge_margin_ratio",
+            AppSettings.PERSON_BBOX_EDGE_MARGIN_RATIO,
+            0,
+            0.2
+        ),
+        person_bbox_max_area_ratio=_number(
+            item,
+            "person_bbox_max_area_ratio",
+            AppSettings.PERSON_BBOX_MAX_AREA_RATIO,
+            0.1,
+            1
+        ),
         standing_speed_threshold=_number(
             item,
             "standing_speed_threshold",
@@ -94,6 +124,27 @@ def _camera_config(camera_id, name, source, item=None):
             "standing_duration_seconds",
             AppSettings.STANDING_DURATION_SECONDS,
             0
+        ),
+        support_surface_overlap_ratio=_number(
+            item,
+            "support_surface_overlap_ratio",
+            AppSettings.SUPPORT_SURFACE_OVERLAP_RATIO,
+            0.05,
+            1
+        ),
+        support_surface_confirmation_seconds=_number(
+            item,
+            "support_surface_confirmation_seconds",
+            AppSettings.SUPPORT_SURFACE_CONFIRMATION_SECONDS,
+            0,
+            10
+        ),
+        support_surface_missing_grace_seconds=_number(
+            item,
+            "support_surface_missing_grace_seconds",
+            AppSettings.SUPPORT_SURFACE_MISSING_GRACE_SECONDS,
+            0,
+            10
         ),
         loitering_seconds=_number(
             item,
@@ -210,6 +261,26 @@ def _camera_config(camera_id, name, source, item=None):
             "fall_vertical_speed_threshold",
             AppSettings.FALL_VERTICAL_SPEED_THRESHOLD,
             0
+        ),
+        fall_strong_drop_speed_threshold=_number(
+            item,
+            "fall_strong_drop_speed_threshold",
+            AppSettings.FALL_STRONG_DROP_SPEED_THRESHOLD,
+            0
+        ),
+        fall_upright_transition_seconds=_number(
+            item,
+            "fall_upright_transition_seconds",
+            AppSettings.FALL_UPRIGHT_TRANSITION_SECONDS,
+            0.1,
+            5
+        ),
+        fall_impact_confirmation_window_seconds=_number(
+            item,
+            "fall_impact_confirmation_window_seconds",
+            AppSettings.FALL_IMPACT_CONFIRMATION_WINDOW_SECONDS,
+            0.1,
+            5
         ),
         fall_confirmation_seconds=_number(
             item,

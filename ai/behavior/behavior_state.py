@@ -30,6 +30,9 @@ class BehaviorState:
 
     in_restricted_zone: bool
     in_safe_lying_zone: bool
+    on_support_surface: bool
+    support_surface_type: str | None
+    support_overlap_ratio: float
 
     status: str
     bbox: Tuple[float, float, float, float] = (
@@ -43,6 +46,10 @@ class BehaviorState:
     action_duration: float = 0.0
     pose_available: bool = False
     action_evidence: dict = field(default_factory=dict)
+    motion_geometry_reliable: bool = True
+    bbox_clipped: bool = False
+    bbox_area_ratio: float = 0.0
+    bbox_aspect_ratio: float = 0.0
     in_climb_zone: bool = False
     wrong_way: bool = False
     crowd_detected: bool = False

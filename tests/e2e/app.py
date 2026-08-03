@@ -11,14 +11,21 @@ STATIC_DIR = PROJECT_ROOT / "ai" / "api" / "static"
 app = FastAPI()
 
 USERS = {
-    "admin": {"user_id": 1, "role": "admin", "camera_ids": ["*"]},
+    "admin": {
+        "user_id": 1,
+        "display_name": "Quản trị viên",
+        "role": "admin",
+        "camera_ids": ["*"]
+    },
     "operator": {
         "user_id": 2,
+        "display_name": "Nhân viên vận hành",
         "role": "operator",
         "camera_ids": ["camera-a"]
     },
     "viewer": {
         "user_id": 3,
+        "display_name": "Người xem thử nghiệm",
         "role": "viewer",
         "camera_ids": ["camera-a"]
     }
@@ -140,6 +147,19 @@ def video_feed(camera_id: str):
     <text x="60" y="90" fill="white" font-size="38">SECURITY AI E2E CAMERA</text>
     </svg>"""
     return Response(content=svg, media_type="image/svg+xml")
+
+
+@app.get("/cameras/{camera_id}/frame.jpg")
+def current_frame(camera_id: str):
+    svg = """<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720">
+    <rect width="1280" height="720" fill="#08101f"/>
+    <text x="60" y="90" fill="white" font-size="38">SECURITY AI MOBILE FRAME</text>
+    </svg>"""
+    return Response(
+        content=svg,
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "no-store"}
+    )
 
 
 @app.get("/cameras/{camera_id}/state")

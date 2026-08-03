@@ -132,3 +132,18 @@ test('dashboard renders critical fall-analysis state', async ({ page }) => {
   await expect(page.locator('#officer')).toContainText('Phát hiện người nằm bất động');
   await expect(page.locator('#officer')).not.toContainText('Person');
 });
+
+
+test('mobile dashboard uses compatible camera frames', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const frameRequest = page.waitForRequest(request => (
+    new URL(request.url()).pathname === '/cameras/camera-a/frame.jpg'
+  ));
+
+  await login(page, 'viewer');
+  await frameRequest;
+  await expect(page.locator('#live_camera_image')).toHaveAttribute(
+    'src',
+    /\/cameras\/camera-a\/frame\.jpg\?t=\d+/
+  );
+});

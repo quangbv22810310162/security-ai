@@ -64,6 +64,12 @@ class BehaviorService:
 
                 in_safe_lying_zone=obj.in_safe_lying_zone,
 
+                on_support_surface=obj.on_support_surface,
+
+                support_surface_type=obj.support_surface_type,
+
+                support_overlap_ratio=obj.support_overlap_ratio,
+
                 is_loitering=obj.is_loitering,
 
                 status=obj.status,
@@ -109,6 +115,9 @@ class BehaviorService:
 
             for key in (
                 "status",
+                "on_support_surface",
+                "support_surface_type",
+                "support_overlap_ratio",
                 "in_climb_zone",
                 "wrong_way",
                 "crowd_detected",

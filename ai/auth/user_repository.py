@@ -51,6 +51,12 @@ class UserRepository:
             self.users.c.username == username
         )
 
+    def get_by_display_name(self, display_name):
+        return self._get_one(
+            func.lower(self.users.c.display_name)
+            == str(display_name).lower()
+        )
+
     def get_by_firebase_uid(self, firebase_uid):
         return self._get_one(
             self.users.c.firebase_uid == firebase_uid
@@ -61,6 +67,7 @@ class UserRepository:
         username,
         password_hash,
         role,
+        display_name=None,
         email=None,
         phone_number=None,
         firebase_uid=None,
@@ -69,6 +76,7 @@ class UserRepository:
     ):
         statement = insert(self.users).values(
             username=username,
+            display_name=display_name or username,
             password_hash=password_hash,
             email=email,
             phone_number=phone_number,
@@ -89,15 +97,22 @@ class UserRepository:
 
         return self.get_by_id(user_id)
 
-    def update_user(self, user_id, role, is_active):
+    def update_user(self, user_id, display_name, role, is_active):
         statement = (
             update(self.users)
             .where(self.users.c.id == user_id)
-            .values(role=role, is_active=is_active)
+            .values(
+                display_name=display_name,
+                role=role,
+                is_active=is_active
+            )
         )
 
-        with self.engine.begin() as connection:
-            result = connection.execute(statement)
+        try:
+            with self.engine.begin() as connection:
+                result = connection.execute(statement)
+        except IntegrityError:
+            return False
 
         return result.rowcount > 0
 

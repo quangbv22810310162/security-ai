@@ -95,10 +95,18 @@ POSE_ENABLED=true
 POSE_MODEL_PATH=yolo11n-pose.pt
 POSE_INTERVAL_FRAMES=2
 FALL_CONFIRMATION_SECONDS=0.4
+FALL_STRONG_DROP_SPEED_THRESHOLD=0.45
+FALL_UPRIGHT_TRANSITION_SECONDS=1.0
+FALL_IMPACT_CONFIRMATION_WINDOW_SECONDS=0.8
 LYING_DURATION_SECONDS=30
 LYING_MOTION_GRACE_SECONDS=0.5
 ACTION_MISSING_GRACE_SECONDS=1.0
+SUPPORT_SURFACE_CONFIDENCE=0.10
+SUPPORT_SURFACE_OVERLAP_RATIO=0.30
+SUPPORT_SURFACE_CONFIRMATION_SECONDS=0.4
 ```
+
+`FALL_STRONG_DROP_SPEED_THRESHOLD` mở fallback cho bbox chạm mép dưới khi có cú rơi mạnh. `FALL_UPRIGHT_TRANSITION_SECONDS` và `FALL_IMPACT_CONFIRMATION_WINDOW_SECONDS` ngăn tracker dùng tư thế đứng quá cũ để kết luận người cúi/ngồi là té. Sofa/giường được nhận ở confidence riêng thấp hơn nhưng chỉ được coi là vật đỡ khi đã tồn tại ổn định và overlap đủ lớn; ghế không tự động miễn trừ cú ngã. Tracker chạy tách theo lớp nên sofa/ghế không thể chiếm ID của người.
 
 `ACTION_MISSING_GRACE_SECONDS` giữ trạng thái té/người nằm trong một khoảng ngắn khi YOLO mất detection do che khuất hoặc tư thế nằm ngang; nên giữ trong khoảng `0.5-1.5` giây để tránh tạo đối tượng “ma”. `yolo11n-pose.pt` nhẹ và phù hợp demo/edge hơn SlowFast hoặc Video Swin. Lần chạy đầu, Ultralytics có thể tải model pose nếu file chưa có. Khi deploy offline, tải model trước và đặt đường dẫn cục bộ trong `POSE_MODEL_PATH`.
 
@@ -170,6 +178,8 @@ Kết quả calibration và giới hạn diễn giải được ghi tại `docs/
 
 Tập kiểm thử độc lập `06-15` dùng `docs/evaluation-urfd-holdout.json`; kết quả và phân tích lỗi được ghi tại `docs/urfd-holdout-evaluation.md`.
 
+Kết quả validation gần nhất ngày 03/08/2026 ở 5 FPS: URFD holdout đạt `precision=1.0000`, `recall=0.9474`, `F1=0.9730`, `0` cảnh báo nhầm; ba video CCTV đi bộ cũng có `0` cảnh báo nhầm. Đây là tập đã dùng để cải tiến, vì vậy báo cáo tổng quát hóa cuối của đồ án vẫn phải chạy trên video chưa từng xem.
+
 Ba video CCTV đi lại thực tế dùng `docs/evaluation-real-world-walking.json`; kết quả cảnh báo nhầm, tracking và profile chuyển động ứng viên được ghi tại `docs/real-world-walking-evaluation.md`.
 
 Sao chép `docs/evaluation-manifest.example.json`, sửa đường dẫn video, polygon, threshold và khoảng thời gian kỳ vọng. Sau đó chạy đúng pipeline YOLO → ByteTrack → Behavior → Pose/Temporal Action → Risk:
@@ -202,14 +212,15 @@ Chọn camera trên dashboard, chọn **Vùng cấm**, **Vùng nằm an toàn** 
 
 ## Authentication
 
-Authentication được bật mặc định. Môi trường development có tài khoản demo `admin` / `123456` và cho phép đăng ký user role `viewer` không cần mã mời. Không sử dụng cấu hình này khi đưa hệ thống lên Internet.
+Authentication được bật mặc định nhưng project không còn nhúng mật khẩu quản trị hoặc signing secret. Hãy tạo các giá trị riêng trong `.env` trước khi chạy. Development có thể cho phép đăng ký user role `viewer` không cần mã mời; production phải tắt đăng ký công khai.
 
 Cấu hình local:
 
 ```env
 AUTH_ENABLED=true
 AUTH_USERNAME=admin
-AUTH_PASSWORD=123456
+AUTH_PASSWORD=<mật-khẩu-cục-bộ-tối-thiểu-10-ký-tự>
+AUTH_SECRET=<chuỗi-ngẫu-nhiên-tối-thiểu-32-ký-tự>
 AUTH_PUBLIC_REGISTRATION=true
 AUTH_DEFAULT_CAMERA_ACCESS=*
 AUTH_COOKIE_SECURE=false
@@ -228,7 +239,7 @@ AUTH_REGISTRATION_CODE=replace-with-a-private-invite-code
 AUTH_COOKIE_SECURE=true
 ```
 
-Admin demo buộc phải đổi `123456` trước khi truy cập camera. Hệ thống từ chối mật khẩu này khi `APP_ENV=production`. `AUTH_REGISTRATION_CODE` là tùy chọn; khi có giá trị, người dùng mới đăng ký bằng mã này và nhận role `viewer`. `AUTH_DEFAULT_CAMERA_ACCESS=*` chỉ phù hợp development; production nên để trống để admin cấp từng camera. Mật khẩu được băm bằng `scrypt` và không lưu plaintext.
+Production yêu cầu `AUTH_PASSWORD` tối thiểu 12 ký tự, `AUTH_SECRET` và `METRICS_TOKEN` tối thiểu 32 ký tự. `AUTH_REGISTRATION_CODE` là tùy chọn; khi có giá trị, người dùng mới đăng ký bằng mã này và nhận role `viewer`. `AUTH_DEFAULT_CAMERA_ACCESS=*` chỉ phù hợp development; production nên để trống để admin cấp từng camera. Mật khẩu được băm bằng `scrypt` và không lưu plaintext.
 
 Tạo secret ngẫu nhiên:
 
@@ -237,6 +248,17 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
 Khi chạy qua HTTPS, đặt `AUTH_COOKIE_SECURE=true`. Dashboard cung cấp đăng ký, đăng nhập và đăng xuất; video, API và WebSocket đều dùng cùng session cookie HttpOnly.
+
+API áp dụng rate limit toàn cục `600 request/phút/IP`; các route đăng nhập, đăng ký, Firebase session và đổi mật khẩu giới hạn `5 lần/15 phút/IP/route`. Request body mặc định tối đa `1 MiB`, riêng xác thực tối đa `16 KiB`; payload sai Content-Type, thừa field, chứa ký tự điều khiển hoặc vượt giới hạn bị từ chối trước khi vào nghiệp vụ. Có thể chỉnh bằng các biến `API_RATE_LIMIT_*`, `AUTH_RATE_LIMIT_*`, `MAX_REQUEST_BODY_BYTES` và `AUTH_MAX_REQUEST_BODY_BYTES`.
+
+Quét secrets trước khi commit:
+
+```powershell
+python scripts/scan_secrets.py
+python scripts/scan_secrets.py --history
+```
+
+Scanner không in giá trị bí mật, chỉ báo rule, commit, file, dòng và fingerprint SHA-256 rút gọn. Firebase Web API key và VAPID public key là cấu hình client công khai theo thiết kế; service-account JSON, private key, bot token và khóa LLM tuyệt đối chỉ nằm phía server.
 
 ### Phân quyền
 
@@ -277,7 +299,7 @@ $env:FIREBASE_CREDENTIALS_FILE="C:\secure\firebase-service-account.json"
 docker compose -f docker-compose.yml -f docker-compose.firebase.yml up -d --build
 ```
 
-Phone OTP trên web yêu cầu domain được Firebase cho phép và reCAPTCHA; không dùng `localhost` cho kiểm thử SMS thật. ID token từ Google/Phone được FastAPI xác minh bằng Firebase Admin SDK rồi ánh xạ vào user local role `viewer`.
+Phone OTP trên web yêu cầu domain được Firebase cho phép và reCAPTCHA; không dùng `localhost` cho kiểm thử SMS thật. Đăng nhập và đăng ký Google/Phone là hai thao tác tách biệt: đăng nhập không tự tạo user mới, còn đăng ký yêu cầu một tên hiển thị duy nhất rồi tạo user local role `viewer`. ID token luôn được FastAPI xác minh bằng Firebase Admin SDK trước khi tạo session.
 
 Khi dùng số test Firebase `+1 650-555-3434`, thêm `US` vào SMS region allowlist trong development vì số này thuộc vùng `US`; giữ `VN` cho số Việt Nam và bỏ `US` khi không còn kiểm thử. Số test không nhận SMS thật mà dùng mã OTP đã cấu hình trong Firebase Console.
 
@@ -331,14 +353,15 @@ Web Push chỉ hoạt động trên `localhost` hoặc website HTTPS. Public VAP
 
 ```env
 NOTIFICATION_ENABLED=true
-TELEGRAM_BOT_TOKEN=123456:replace-with-bot-token
+TELEGRAM_BOT_TOKEN=<token-lấy-từ-BotFather>
 ```
 
 3. Người nhận mở bot và bấm **Start**. Lấy `chat.id` từ `getUpdates`, sau đó nhập Chat ID trên dashboard:
 
 ```powershell
-$env:TELEGRAM_BOT_TOKEN="123456:replace-with-bot-token"
-Invoke-RestMethod "https://api.telegram.org/bot$env:TELEGRAM_BOT_TOKEN/getUpdates"
+$token = Read-Host "Dán Telegram bot token"
+Invoke-RestMethod "https://api.telegram.org/bot$token/getUpdates"
+Remove-Variable token
 ```
 
 Không commit hoặc gửi bot token vào chat công khai. API sử dụng phương thức `sendMessage` của [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage).
@@ -488,6 +511,8 @@ Các URL cũ như `/state` và `/video_feed` vẫn trỏ tới camera mặc đ�
 - `GET /analytics/ai-quality`
 - `PATCH /alerts/{alert_id}/review`
 
+`POST /auth/firebase-session` nhận `mode=login|register`. Chế độ `login` chỉ chấp nhận Firebase UID đã liên kết; chế độ `register` chỉ tạo tài khoản mới và bắt buộc `display_name` duy nhất. User cũ được tự động điền tên hiển thị từ username khi database migration chạy.
+
 ## Kiểm thử
 
 Chạy regression test cho auth, API/RBAC, session, Firebase proxy, bộ nhớ AI, audit log, polygon, outbox cảnh báo và tình huống camera:
@@ -498,7 +523,7 @@ pip install -r requirements-test.txt
 python -m compileall -q ai tests
 ```
 
-Các tình huống tự động gồm user trái quyền, camera ngoài ACL, người chạy vào vùng cấm, chuẩn hóa tốc độ đa độ phân giải, dọn tracker hết hạn, vùng nằm an toàn, vùng leo trèo, đám đông, ngược chiều, hành lý không người trông coi, nghi đánh nhau, nhận diện dao, migration polygon cũ, cảnh báo nâng cấp/đóng, polygon lõm, video lặp, mất/kết nối lại camera, ẩn mật khẩu RTSP, hậu kiểm AI, Firebase Push đa thiết bị, retention và retry cảnh báo sau restart. CI yêu cầu coverage tổng tối thiểu 55% và coverage nhóm `VideoStream + ObjectManager + Event + Decision` tối thiểu 75%. Kết quả hiện tại lần lượt là 66% và 83% với 87 regression test.
+Các tình huống tự động gồm user trái quyền, camera ngoài ACL, đăng nhập/đăng ký Firebase tách biệt, tên hiển thị duy nhất, người chạy vào vùng cấm, chuẩn hóa tốc độ đa độ phân giải, dọn tracker hết hạn, vùng nằm an toàn, vật đỡ sofa/giường, bbox sát mép, tracker tách lớp, vùng leo trèo, đám đông, ngược chiều, hành lý không người trông coi, nghi đánh nhau, nhận diện dao, migration polygon cũ, cảnh báo nâng cấp/đóng, polygon lõm, video lặp, mất/kết nối lại camera, ẩn mật khẩu RTSP, hậu kiểm AI, Firebase Push đa thiết bị, retention, retry cảnh báo, rate limit, payload quá lớn/chunked, CSRF Origin và secret redaction. CI yêu cầu coverage tổng tối thiểu 55% và coverage nhóm `VideoStream + ObjectManager + Event + Decision` tối thiểu 75%. Bộ kiểm thử hiện có 108 regression test và 5 Playwright E2E test.
 
 Playwright E2E chạy dashboard thật với backend kiểm thử nhẹ, không tải YOLO hay gọi nhà cung cấp bên ngoài:
 
