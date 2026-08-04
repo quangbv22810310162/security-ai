@@ -33,6 +33,8 @@ USERS = {
 zones = []
 subscriptions = {}
 push_subscriptions = {}
+calibration = {}
+missed_incidents = []
 
 
 def identity(request):
@@ -79,6 +81,8 @@ def reset_state(response: Response):
     zones.clear()
     subscriptions.clear()
     push_subscriptions.clear()
+    calibration.clear()
+    missed_incidents.clear()
     response.delete_cookie("e2e_user")
     return {"reset": True}
 
@@ -138,6 +142,56 @@ def cameras(request: Request):
         "default_camera_id": "camera-a",
         "cameras": [camera]
     }
+
+
+@app.get("/cameras/{camera_id}/calibration")
+def get_calibration(camera_id: str, request: Request):
+    identity(request)
+    thresholds = {
+        "confidence": 0.6,
+        "running_speed_threshold": 100,
+        "standing_duration_seconds": 30,
+        "loitering_seconds": 15,
+        "fall_aspect_ratio_threshold": 1.1,
+        "fall_vertical_speed_threshold": 0.22,
+        "fall_confirmation_seconds": 0.4,
+        "lying_duration_seconds": 30,
+        "crowd_count_threshold": 4,
+        "fight_confirmation_seconds": 1.5,
+        "climbing_confirmation_seconds": 1
+    }
+    thresholds.update(calibration)
+    return {
+        "camera_id": camera_id,
+        "thresholds": thresholds,
+        "overrides": calibration,
+        "updated_by_username": "admin" if calibration else None,
+        "updated_at": time.time() if calibration else None
+    }
+
+
+@app.put("/cameras/{camera_id}/calibration")
+async def put_calibration(camera_id: str, request: Request):
+    user = identity(request)
+
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403)
+
+    payload = await request.json()
+    calibration.clear()
+    calibration.update(payload.get("thresholds", {}))
+    return get_calibration(camera_id, request)
+
+
+@app.delete("/cameras/{camera_id}/calibration")
+def delete_calibration(camera_id: str, request: Request):
+    user = identity(request)
+
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403)
+
+    calibration.clear()
+    return get_calibration(camera_id, request)
 
 
 @app.get("/cameras/{camera_id}/video_feed")
@@ -368,6 +422,7 @@ def analytics(request: Request):
 @app.get("/analytics/ai-quality")
 def ai_quality(request: Request):
     identity(request)
+    missed = len(missed_incidents)
     return {
         "status": "insufficient_data",
         "summary": {
@@ -377,12 +432,28 @@ def ai_quality(request: Request):
             "pending_review": 0,
             "confirmed": 0,
             "false_positive": 0,
+            "missed": missed,
             "precision_proxy": None,
+            "recall_proxy": None,
+            "f1_proxy": None,
             "review_coverage": None,
-            "false_positive_rate": None
+            "false_positive_rate": None,
+            "false_positives_per_hour": 0
         },
+        "by_event_type": [],
         "note": "E2E fixture"
     }
+
+
+@app.post("/alerts/missed")
+async def create_missed(request: Request):
+    user = identity(request)
+
+    if user["role"] not in {"admin", "operator"}:
+        raise HTTPException(status_code=403)
+
+    missed_incidents.append(await request.json())
+    return {"created": True}
 
 
 @app.get("/admin/operations")

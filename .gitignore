@@ -35,6 +35,7 @@ logs/
 security_ai.db
 ai/snapshots/
 ai/recordings/
+ai/incidents/
 exports/
 
 # OS

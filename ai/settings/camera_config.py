@@ -1,7 +1,7 @@
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 from settings.app_settings import AppSettings
 
@@ -52,6 +52,13 @@ class CameraConfig:
     lying_max_speed_threshold: float
     lying_motion_grace_seconds: float
     action_missing_grace_seconds: float
+
+
+CALIBRATION_FIELDS = frozenset(
+    field_name
+    for field_name in CameraConfig.__dataclass_fields__
+    if field_name not in {"camera_id", "name", "source"}
+)
 
 
 def _number(item, key, default, minimum, maximum=None):
@@ -380,3 +387,23 @@ def load_camera_configs():
         )
 
     return configs
+
+
+def with_camera_overrides(config, overrides):
+    if not isinstance(overrides, dict):
+        raise ValueError("Camera thresholds must be an object.")
+
+    unknown_fields = set(overrides) - CALIBRATION_FIELDS
+
+    if unknown_fields:
+        names = ", ".join(sorted(unknown_fields))
+        raise ValueError(f"Unsupported calibration fields: {names}.")
+
+    values = asdict(config)
+    values.update(overrides)
+    return _camera_config(
+        config.camera_id,
+        config.name,
+        config.source,
+        values
+    )

@@ -16,7 +16,8 @@ class StateBuilder:
         timeline_items=None,
         snapshot_path=None,
         camera_id=None,
-        camera_name=None
+        camera_name=None,
+        frame_shape=None
     ):
         risk_by_id = {
             risk.tracker_id: risk
@@ -109,7 +110,11 @@ class StateBuilder:
                     state,
                     "action_evidence",
                     {}
-                )
+                ),
+                "bbox": [
+                    round(float(value), 1)
+                    for value in getattr(state, "bbox", (0, 0, 0, 0))
+                ]
             })
 
         event_items = [
@@ -129,7 +134,8 @@ class StateBuilder:
                 "object_type": risk.object_type.value,
                 "risk_level": risk.risk_level.value,
                 "score": risk.score,
-                "reason": risk.reason
+                "reason": risk.reason,
+                "event_type": getattr(risk, "event_type", "unknown")
             }
             for risk in risk_states
         ]
@@ -142,7 +148,8 @@ class StateBuilder:
                 "score": alert.score,
                 "reason": alert.reason,
                 "timestamp": alert.timestamp,
-                "status": alert.status.value
+                "status": alert.status.value,
+                "event_type": getattr(alert, "event_type", "unknown")
             }
             for alert in alerts
         ]
@@ -220,6 +227,16 @@ class StateBuilder:
                 1
                 for item in behavior_states
                 if getattr(item, "suspected_climbing", False)
+            ),
+            "frame_width": (
+                int(frame_shape[1])
+                if frame_shape is not None and len(frame_shape) >= 2
+                else None
+            ),
+            "frame_height": (
+                int(frame_shape[0])
+                if frame_shape is not None and len(frame_shape) >= 2
+                else None
             )
         }
 

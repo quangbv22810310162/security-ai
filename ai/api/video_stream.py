@@ -12,6 +12,8 @@ from detection.camera import Camera
 from security_state.state_builder import StateBuilder
 from settings.app_settings import AppSettings
 from storage.recording_service import RecordingService
+from storage.incident_clip_service import IncidentClipService
+from alerts.alert_status import AlertStatus
 
 
 class VideoStream:
@@ -56,7 +58,9 @@ class VideoStream:
 
         self.app = None
         self.recording_service = None
+        self.incident_clip_service = None
         self.event_loop = None
+        self.last_vision_publish_at = 0.0
 
         self.stop_event = threading.Event()
         self.worker = None
@@ -64,6 +68,13 @@ class VideoStream:
         self.frame_condition = threading.Condition()
         self.latest_frame_bytes = None
         self.frame_sequence = 0
+
+        self.capture_condition = threading.Condition()
+        self.capture_worker = None
+        self.latest_camera_frame = None
+        self.capture_sequence = 0
+        self.processed_capture_sequence = -1
+        self.latest_frame_mode = False
 
         self.health_lock = threading.Lock()
         self.health_data = {
@@ -176,9 +187,25 @@ class VideoStream:
             }
         )
         result["process_fps_target"] = AppSettings.PROCESS_FPS
+        result["preview"] = {
+            "max_width": AppSettings.STREAM_MAX_WIDTH,
+            "jpeg_quality": AppSettings.STREAM_JPEG_QUALITY
+        }
+        result["latest_frame_mode"] = self.latest_frame_mode
+        result["capture_sequence"] = self.capture_sequence
         result["camera_id"] = self.camera_id
         result["recording_enabled"] = AppSettings.RECORDING_ENABLED
+        result["recording_mode"] = AppSettings.RECORDING_MODE
+        result["media_gateway"] = {
+            "enabled": AppSettings.MEDIA_GATEWAY_ENABLED,
+            "path": AppSettings.MEDIA_PATH
+        }
         result["snapshot_enabled"] = AppSettings.SNAPSHOT_ENABLED
+        result["incident_clips"] = {
+            "enabled": AppSettings.INCIDENT_CLIP_ENABLED,
+            "pre_seconds": AppSettings.INCIDENT_CLIP_PRE_SECONDS,
+            "post_seconds": AppSettings.INCIDENT_CLIP_POST_SECONDS
+        }
         result["thresholds"] = {
             "motion_reference_width": (
                 AppSettings.MOTION_REFERENCE_WIDTH
@@ -315,8 +342,18 @@ class VideoStream:
                 zone_provider=self.zone_provider,
                 camera_config=self.camera_config
             )
+            self.latest_frame_mode = (
+                AppSettings.CAMERA_LATEST_FRAME_ENABLED
+                and Camera._is_network_source(self.app.camera.source)
+            )
 
-            if AppSettings.RECORDING_ENABLED:
+            if self.latest_frame_mode:
+                self._start_capture_worker()
+
+            if (
+                AppSettings.RECORDING_ENABLED
+                and AppSettings.RECORDING_MODE == "processed"
+            ):
                 self.recording_service = RecordingService(
                     fps=max(1, int(round(AppSettings.PROCESS_FPS))),
                     segment_seconds=(
@@ -328,11 +365,17 @@ class VideoStream:
                     camera_id=self.camera_id
                 )
 
+            if AppSettings.INCIDENT_CLIP_ENABLED:
+                self.incident_clip_service = IncidentClipService(
+                    self.camera_id,
+                    alert_repository=self.app.alert_repository
+                )
+
             self._update_health(status="running")
 
             while not self.stop_event.is_set():
                 cycle_started_at = time.monotonic()
-                success, frame = self.app.camera.read()
+                success, frame = self._read_camera_frame()
 
                 if not success:
                     self._update_health(
@@ -366,6 +409,14 @@ class VideoStream:
         finally:
             if self.recording_service is not None:
                 self.recording_service.close()
+
+            if self.incident_clip_service is not None:
+                self.incident_clip_service.close()
+
+            if self.app is not None:
+                self.app.camera.release()
+
+            self._stop_capture_worker()
 
             if self.app is not None:
                 self.app.shutdown()
@@ -442,6 +493,9 @@ class VideoStream:
         if self.recording_service is not None:
             self.recording_service.write(output)
 
+        if self.incident_clip_service is not None:
+            self.incident_clip_service.capture_frame(output)
+
         snapshot_path = self._save_snapshot_if_needed(
             output,
             risk_states
@@ -460,7 +514,8 @@ class VideoStream:
             timeline_items,
             snapshot_path=self.latest_snapshot_path,
             camera_id=self.camera_id,
-            camera_name=self.camera_name
+            camera_name=self.camera_name,
+            frame_shape=frame.shape
         )
         RuntimeState.set(self.camera_id, current_state)
 
@@ -471,6 +526,19 @@ class VideoStream:
                 alert,
                 camera_id=self.camera_id
             )
+
+            if (
+                self.incident_clip_service is not None
+                and alert.status in {
+                    AlertStatus.CREATED,
+                    AlertStatus.UPDATED
+                }
+            ):
+                self.incident_clip_service.start_alert(
+                    alert_id,
+                    alert,
+                    alert.timestamp
+                )
 
             if self.notification_service is not None:
                 self.notification_service.enqueue_alert(
@@ -484,11 +552,13 @@ class VideoStream:
         if new_timeline_items:
             self._publish_state(current_state)
 
-        encoded, buffer = cv2.imencode(".jpg", output)
+        self._publish_vision(current_state)
 
-        if encoded:
+        frame_bytes = self._encode_preview_frame(output)
+
+        if frame_bytes is not None:
             with self.frame_condition:
-                self.latest_frame_bytes = buffer.tobytes()
+                self.latest_frame_bytes = frame_bytes
                 self.frame_sequence += 1
                 self.frame_condition.notify_all()
 
@@ -509,6 +579,43 @@ class VideoStream:
                     "type": "state_update",
                     "camera_id": self.camera_id,
                     "payload": current_state.__dict__
+                }
+            ),
+            self.event_loop
+        )
+        future.add_done_callback(self._handle_publish_result)
+
+    def _publish_vision(self, current_state):
+        now = time.monotonic()
+        minimum_interval = 1.0 / AppSettings.VISION_BROADCAST_FPS
+
+        if now - self.last_vision_publish_at < minimum_interval:
+            return
+
+        if (
+            self.event_bus is None
+            or self.event_loop is None
+            or not self.event_loop.is_running()
+        ):
+            return
+
+        self.last_vision_publish_at = now
+        future = asyncio.run_coroutine_threadsafe(
+            self.event_bus.publish(
+                "vision_update",
+                {
+                    "type": "vision_update",
+                    "camera_id": self.camera_id,
+                    "payload": {
+                        "timestamp": current_state.stats.get("timestamp"),
+                        "frame_width": current_state.stats.get(
+                            "frame_width"
+                        ),
+                        "frame_height": current_state.stats.get(
+                            "frame_height"
+                        ),
+                        "objects": current_state.objects
+                    }
                 }
             ),
             self.event_loop
@@ -596,6 +703,93 @@ class VideoStream:
         if remaining > 0:
             self.stop_event.wait(remaining)
 
+    def _start_capture_worker(self):
+        if self.capture_worker is not None and self.capture_worker.is_alive():
+            return
+
+        self.capture_worker = threading.Thread(
+            target=self._capture_latest_frames,
+            name=f"security-ai-capture-{self.camera_id}",
+            daemon=True
+        )
+        self.capture_worker.start()
+
+    def _stop_capture_worker(self):
+        self.stop_event.set()
+
+        with self.capture_condition:
+            self.capture_condition.notify_all()
+
+        if self.capture_worker is not None:
+            self.capture_worker.join(timeout=2)
+
+    def _capture_latest_frames(self):
+        while not self.stop_event.is_set():
+            success, frame = self.app.camera.read()
+
+            if self.stop_event.is_set():
+                break
+
+            if not success or frame is None:
+                self._update_health(
+                    status="camera_offline",
+                    last_error=self.app.camera.last_error
+                )
+                self.stop_event.wait(0.25)
+                continue
+
+            with self.capture_condition:
+                self.latest_camera_frame = frame
+                self.capture_sequence += 1
+                self.capture_condition.notify_all()
+
+    def _read_camera_frame(self):
+        if not self.latest_frame_mode:
+            return self.app.camera.read()
+
+        with self.capture_condition:
+            has_frame = self.capture_condition.wait_for(
+                lambda: (
+                    self.capture_sequence
+                    != self.processed_capture_sequence
+                    or self.stop_event.is_set()
+                ),
+                timeout=1
+            )
+
+            if (
+                not has_frame
+                or self.stop_event.is_set()
+                or self.latest_camera_frame is None
+            ):
+                return False, None
+
+            self.processed_capture_sequence = self.capture_sequence
+            return True, self.latest_camera_frame.copy()
+
+    @staticmethod
+    def _encode_preview_frame(frame):
+        preview = frame
+        max_width = AppSettings.STREAM_MAX_WIDTH
+
+        if max_width > 0 and frame.shape[1] > max_width:
+            scale = max_width / frame.shape[1]
+            preview = cv2.resize(
+                frame,
+                (
+                    max_width,
+                    max(1, int(round(frame.shape[0] * scale)))
+                ),
+                interpolation=cv2.INTER_AREA
+            )
+
+        encoded, buffer = cv2.imencode(
+            ".jpg",
+            preview,
+            [cv2.IMWRITE_JPEG_QUALITY, AppSettings.STREAM_JPEG_QUALITY]
+        )
+        return buffer.tobytes() if encoded else None
+
     def _build_status_frame(self):
         health = self.health()
         frame = np.zeros((720, 1280, 3), dtype=np.uint8)
@@ -638,8 +832,7 @@ class VideoStream:
             2
         )
 
-        encoded, buffer = cv2.imencode(".jpg", frame)
-        return buffer.tobytes() if encoded else b""
+        return self._encode_preview_frame(frame) or b""
 
     def _notify_stream_clients(self):
         with self.frame_condition:

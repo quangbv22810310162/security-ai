@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import cv2
 import numpy as np
 
 
@@ -139,6 +140,64 @@ class VideoStreamTests(unittest.TestCase):
             stream._limit_processing_rate(0)
 
         stream.stop_event.wait.assert_not_called()
+
+    def test_preview_is_resized_without_changing_source_frame(self):
+        stream = self._stream()
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+
+        with (
+            patch.object(AppSettings, "STREAM_MAX_WIDTH", 640),
+            patch.object(AppSettings, "STREAM_JPEG_QUALITY", 70)
+        ):
+            frame_bytes = stream._encode_preview_frame(frame)
+
+        decoded = cv2.imdecode(
+            np.frombuffer(frame_bytes, dtype=np.uint8),
+            cv2.IMREAD_COLOR
+        )
+        self.assertEqual(frame.shape, (720, 1280, 3))
+        self.assertEqual(decoded.shape, (360, 640, 3))
+
+    def test_latest_frame_mode_drops_older_captured_frames(self):
+        stream = self._stream()
+        stream.latest_frame_mode = True
+        stream.latest_camera_frame = np.full(
+            (24, 32, 3),
+            77,
+            dtype=np.uint8
+        )
+        stream.capture_sequence = 5
+
+        success, frame = stream._read_camera_frame()
+
+        self.assertTrue(success)
+        self.assertEqual(stream.processed_capture_sequence, 5)
+        self.assertEqual(int(frame[0, 0, 0]), 77)
+        frame[0, 0, 0] = 0
+        self.assertEqual(int(stream.latest_camera_frame[0, 0, 0]), 77)
+
+    def test_capture_worker_keeps_only_latest_network_frame(self):
+        stream = self._stream()
+        camera = SimpleNamespace(last_error=None)
+        source_frames = [
+            np.full((8, 8, 3), value, dtype=np.uint8)
+            for value in (10, 20)
+        ]
+
+        def read_frame():
+            if source_frames:
+                return True, source_frames.pop(0)
+
+            stream.stop_event.set()
+            return False, None
+
+        camera.read = read_frame
+        stream.app = SimpleNamespace(camera=camera)
+
+        stream._capture_latest_frames()
+
+        self.assertEqual(stream.capture_sequence, 2)
+        self.assertEqual(int(stream.latest_camera_frame[0, 0, 0]), 20)
 
     def test_publish_guards_and_future_errors_do_not_escape(self):
         stream = self._stream()

@@ -37,6 +37,13 @@ def protected_app(settings=_SecuritySettings):
     async def health():
         return {"ok": True}
 
+    @app.api_route(
+        "/media/webrtc/camera",
+        methods=["GET", "POST"]
+    )
+    async def media():
+        return {"ok": True}
+
     @app.post("/echo")
     async def echo(payload: dict):
         return payload
@@ -163,6 +170,36 @@ class APISecurityTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("max-age=31536000", response.headers["Strict-Transport-Security"])
         self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
+
+    async def test_media_can_only_be_embedded_by_same_origin(self):
+        transport = httpx.ASGITransport(app=protected_app())
+
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="https://test"
+        ) as client:
+            response = await client.get("/media/webrtc/camera")
+
+        self.assertEqual(response.headers["X-Frame-Options"], "SAMEORIGIN")
+        self.assertIn(
+            "frame-ancestors 'self'",
+            response.headers["Content-Security-Policy"]
+        )
+
+    async def test_media_accepts_webrtc_sdp_payload(self):
+        transport = httpx.ASGITransport(app=protected_app())
+
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="https://test"
+        ) as client:
+            response = await client.post(
+                "/media/webrtc/camera",
+                content="v=0\r\n",
+                headers={"Content-Type": "application/sdp"}
+            )
+
+        self.assertEqual(response.status_code, 200)
 
     def test_sliding_window_and_proxy_ip_are_bounded(self):
         limiter = SlidingWindowRateLimiter(max_keys=100)

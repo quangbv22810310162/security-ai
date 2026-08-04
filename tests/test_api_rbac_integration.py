@@ -299,6 +299,39 @@ class APIRBACIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     200
                 ),
                 (
+                    viewer,
+                    "get",
+                    "/cameras/camera-a/calibration",
+                    None,
+                    200
+                ),
+                (
+                    operator,
+                    "put",
+                    "/cameras/camera-a/calibration",
+                    {"thresholds": {"confidence": 0.7}},
+                    403
+                ),
+                (
+                    admin,
+                    "put",
+                    "/cameras/camera-a/calibration",
+                    {"thresholds": {"confidence": 0.7}},
+                    200
+                ),
+                (
+                    operator,
+                    "post",
+                    "/alerts/missed",
+                    {
+                        "camera_id": "camera-a",
+                        "event_type": "person_fall_detected",
+                        "occurred_at": 10.0,
+                        "note": "Camera không phát hiện"
+                    },
+                    200
+                ),
+                (
                     admin,
                     "post",
                     "/cameras/camera-b/restart",
@@ -487,6 +520,27 @@ class _FakeCameraRegistry:
 
     def get(self, camera_id):
         return self.streams.get(camera_id)
+
+    def calibration(self, camera_id):
+        return {
+            "camera_id": camera_id,
+            "thresholds": {"confidence": 0.5},
+            "overrides": {},
+            "updated_by_username": None,
+            "updated_at": None
+        }
+
+    def update_calibration(self, camera_id, thresholds, identity):
+        return {
+            "camera_id": camera_id,
+            "thresholds": thresholds,
+            "overrides": thresholds,
+            "updated_by_username": identity["username"],
+            "updated_at": 1.0
+        }
+
+    def reset_calibration(self, camera_id):
+        return self.calibration(camera_id)
 
     def health(self):
         cameras = [

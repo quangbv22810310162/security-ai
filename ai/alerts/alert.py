@@ -19,3 +19,7 @@ class Alert:
     timestamp: float
 
     status: AlertStatus
+
+    event_type: str = "unknown"
+
+    center: tuple[float, float] | None = None

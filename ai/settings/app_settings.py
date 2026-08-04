@@ -1,4 +1,5 @@
 import os
+import re
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -173,9 +174,46 @@ class AppSettings:
         "CAMERA_RTSP_TRANSPORT",
         "tcp"
     ).strip().lower()
+    CAMERA_BUFFER_SIZE = max(
+        0,
+        _env_int("CAMERA_BUFFER_SIZE", 1)
+    )
+    CAMERA_LATEST_FRAME_ENABLED = _env_bool(
+        "CAMERA_LATEST_FRAME_ENABLED",
+        True
+    )
+    MEDIA_GATEWAY_ENABLED = _env_bool(
+        "MEDIA_GATEWAY_ENABLED",
+        False
+    )
+    MEDIA_PATH = os.getenv("MEDIA_PATH", "camera").strip().lower()
+    MEDIA_WEBRTC_TIMEOUT_MS = max(
+        1000,
+        _env_int("MEDIA_WEBRTC_TIMEOUT_MS", 6000)
+    )
+    MEDIA_HLS_TIMEOUT_MS = max(
+        2000,
+        _env_int("MEDIA_HLS_TIMEOUT_MS", 10000)
+    )
 
     PROCESS_FPS = _env_float("PROCESS_FPS", 10)
+    VISION_BROADCAST_FPS = max(
+        1.0,
+        _env_float("VISION_BROADCAST_FPS", 8)
+    )
+    STREAM_MAX_WIDTH = max(
+        0,
+        _env_int("STREAM_MAX_WIDTH", 1280)
+    )
+    STREAM_JPEG_QUALITY = min(
+        100,
+        max(30, _env_int("STREAM_JPEG_QUALITY", 75))
+    )
     RECORDING_ENABLED = _env_bool("RECORDING_ENABLED", True)
+    RECORDING_MODE = os.getenv(
+        "RECORDING_MODE",
+        "gateway" if MEDIA_GATEWAY_ENABLED else "processed"
+    ).strip().lower()
     RECORDING_SEGMENT_SECONDS = _env_int(
         "RECORDING_SEGMENT_SECONDS",
         300
@@ -192,6 +230,26 @@ class AppSettings:
     SNAPSHOT_RETENTION_DAYS = _env_int(
         "SNAPSHOT_RETENTION_DAYS",
         30
+    )
+    INCIDENT_CLIP_ENABLED = _env_bool(
+        "INCIDENT_CLIP_ENABLED",
+        True
+    )
+    INCIDENT_CLIP_PRE_SECONDS = max(
+        0.0,
+        _env_float("INCIDENT_CLIP_PRE_SECONDS", 10)
+    )
+    INCIDENT_CLIP_POST_SECONDS = max(
+        1.0,
+        _env_float("INCIDENT_CLIP_POST_SECONDS", 15)
+    )
+    INCIDENT_CLIP_RETENTION_DAYS = max(
+        1,
+        _env_int("INCIDENT_CLIP_RETENTION_DAYS", 30)
+    )
+    INCIDENT_CLIP_JPEG_QUALITY = min(
+        95,
+        max(50, _env_int("INCIDENT_CLIP_JPEG_QUALITY", 80))
     )
     ALERT_RETENTION_DAYS = _env_int(
         "ALERT_RETENTION_DAYS",
@@ -375,6 +433,14 @@ class AppSettings:
         "ALERT_RESOLVE_AFTER_SECONDS",
         3
     )
+    ALERT_DUPLICATE_COOLDOWN_SECONDS = max(
+        0.0,
+        _env_float("ALERT_DUPLICATE_COOLDOWN_SECONDS", 8)
+    )
+    ALERT_DUPLICATE_DISTANCE_PIXELS = max(
+        0.0,
+        _env_float("ALERT_DUPLICATE_DISTANCE_PIXELS", 160)
+    )
     AI_QUALITY_WINDOW_DAYS = _env_int(
         "AI_QUALITY_WINDOW_DAYS",
         30
@@ -386,6 +452,10 @@ class AppSettings:
     AI_QUALITY_TARGET_PRECISION = _env_float(
         "AI_QUALITY_TARGET_PRECISION",
         0.9
+    )
+    AI_QUALITY_TARGET_RECALL = _env_float(
+        "AI_QUALITY_TARGET_RECALL",
+        0.85
     )
     AI_QUALITY_TARGET_REVIEW_COVERAGE = _env_float(
         "AI_QUALITY_TARGET_REVIEW_COVERAGE",
@@ -580,6 +650,14 @@ class AppSettings:
         for name, value in positive_values.items():
             if int(value) <= 0:
                 raise ValueError(f"{name} must be greater than zero.")
+
+        if cls.RECORDING_MODE not in {"gateway", "processed"}:
+            raise ValueError(
+                "RECORDING_MODE must be gateway or processed."
+            )
+
+        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,63}", cls.MEDIA_PATH):
+            raise ValueError("MEDIA_PATH contains invalid characters.")
 
         if cls.AUTH_MAX_REQUEST_BODY_BYTES > cls.MAX_REQUEST_BODY_BYTES:
             raise ValueError(

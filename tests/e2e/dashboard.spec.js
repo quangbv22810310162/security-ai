@@ -107,9 +107,30 @@ test('admin configures Telegram notifications', async ({ page }) => {
 });
 
 
+test('admin calibrates camera and records a missed incident', async ({ page }) => {
+  await login(page, 'admin');
+  await expect(page.locator('#camera-calibration')).toBeVisible();
+  const confidence = page.locator('[data-calibration="confidence"]');
+  await expect(confidence).toHaveValue('0.6');
+  await confidence.fill('0.72');
+  await page.locator('#save_calibration').click();
+  await expect(page.locator('#calibration_status')).toContainText('admin');
+
+  const saved = await page.request.get('/cameras/camera-a/calibration');
+  expect((await saved.json()).thresholds.confidence).toBe(0.72);
+
+  await page.locator('#missed_event_type').selectOption('person_fall_detected');
+  await page.locator('#missed_note').fill('Người ngã ngoài khung cảnh báo');
+  await page.locator('#missed_incident_form button[type="submit"]').click();
+  await expect(page.locator('#ai_quality_metrics')).toContainText('Sự cố bị bỏ sót');
+  await expect(page.locator('#ai_quality_metrics')).toContainText('1');
+});
+
+
 test('viewer cannot see admin or zone operation controls', async ({ page }) => {
   await login(page, 'viewer');
   await expect(page.locator('#user-management')).toBeHidden();
+  await expect(page.locator('#camera-calibration')).toBeHidden();
   await expect(page.locator('#restart_camera_button')).toBeHidden();
   await expect(page.locator('#zone_tools')).toBeHidden();
 });

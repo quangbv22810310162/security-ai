@@ -95,6 +95,10 @@ RECORDINGS_DIR = (
     Path(__file__).resolve().parents[1]
     / "recordings"
 )
+INCIDENTS_DIR = (
+    Path(__file__).resolve().parents[1]
+    / "incidents"
+)
 
 AppSettings.validate_security()
 
@@ -107,7 +111,6 @@ camera_registry = CameraRegistry(
     zone_provider=zone_store,
     notification_service=notification_service
 )
-video_stream = camera_registry.default_stream
 
 
 @asynccontextmanager
@@ -115,6 +118,15 @@ async def lifespan(application):
     application.state.firebase_auth_proxy_client = httpx.AsyncClient(
         follow_redirects=False,
         timeout=20.0
+    )
+    application.state.media_proxy_client = httpx.AsyncClient(
+        follow_redirects=False,
+        timeout=httpx.Timeout(
+            connect=5.0,
+            read=30.0,
+            write=10.0,
+            pool=5.0
+        )
     )
     notification_service.start()
     camera_registry.start(asyncio.get_running_loop())
@@ -125,6 +137,7 @@ async def lifespan(application):
         camera_registry.stop()
         notification_service.stop()
         await application.state.firebase_auth_proxy_client.aclose()
+        await application.state.media_proxy_client.aclose()
 
 
 app = FastAPI(
@@ -193,7 +206,8 @@ operations_service = OperationsService(
 )
 prometheus_metrics = PrometheusMetrics()
 data_retention_service = DataRetentionService(
-    snapshot_root=SNAPSHOT_DIR
+    snapshot_root=SNAPSHOT_DIR,
+    incident_root=INCIDENTS_DIR
 )
 
 assistant_context = AssistantContext()
@@ -343,12 +357,41 @@ class AlertReviewRequest(StrictRequestModel):
         "new",
         "acknowledged",
         "resolved",
-        "false_positive"
+        "false_positive",
+        "true_positive"
     ]
     note: Annotated[
         OptionalMultilineText,
         StringConstraints(max_length=500)
     ] = ""
+
+
+class MissedIncidentRequest(StrictRequestModel):
+    camera_id: CameraId
+    event_type: Literal[
+        "person_fall_detected",
+        "person_lying_still",
+        "person_running",
+        "person_in_restricted_zone",
+        "person_wrong_way",
+        "crowd_detected",
+        "possible_fight",
+        "possible_climbing",
+        "unattended_object",
+        "weapon_detected"
+    ]
+    occurred_at: float = Field(gt=0)
+    note: Annotated[
+        OptionalMultilineText,
+        StringConstraints(max_length=500)
+    ] = ""
+
+
+class CameraCalibrationRequest(StrictRequestModel):
+    thresholds: dict[str, float] = Field(
+        default_factory=dict,
+        max_length=50
+    )
 
 
 class ZonePointRequest(StrictRequestModel):
@@ -1181,7 +1224,7 @@ def get_state(request: Request):
     if state is None:
         return {
             "status": "waiting_for_camera",
-            "worker": video_stream.health()
+            "worker": camera_registry.default_stream.health()
         }
 
     return state.__dict__
@@ -1191,8 +1234,15 @@ def get_state(request: Request):
 def video_feed(request: Request):
     scoped_camera_id(request, camera_registry.default_camera_id)
     return StreamingResponse(
-        video_stream.generate_frames(),
-        media_type="multipart/x-mixed-replace; boundary=frame"
+        camera_registry.default_stream.generate_frames(),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+        headers={
+            "Cache-Control": "private, no-store, no-cache, max-age=0",
+            "CDN-Cache-Control": "no-store",
+            "Cloudflare-CDN-Cache-Control": "no-store",
+            "Pragma": "no-cache",
+            "X-Accel-Buffering": "no"
+        }
     )
 
 
@@ -1219,6 +1269,112 @@ def require_camera(camera_id):
         )
 
     return stream
+
+
+@app.get("/auth/media", include_in_schema=False)
+def authorize_media(request: Request):
+    identity = session_identity(request)
+
+    if identity["must_change_password"]:
+        raise HTTPException(
+            status_code=428,
+            detail="Password change required."
+        )
+
+    return Response(
+        status_code=204,
+        headers={"Cache-Control": "private, no-store"}
+    )
+
+
+@app.api_route(
+    "/media/{protocol}/{media_path:path}",
+    methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS", "HEAD"],
+    include_in_schema=False
+)
+async def proxy_media(
+    protocol: Literal["webrtc", "hls"],
+    media_path: str,
+    request: Request
+):
+    require_role(request, "admin", "operator", "viewer")
+    path_parts = media_path.strip("/").split("/")
+
+    if not path_parts or path_parts[0] != AppSettings.MEDIA_PATH:
+        raise HTTPException(status_code=404, detail="Media path not found.")
+
+    upstream_port = 8889 if protocol == "webrtc" else 8888
+    upstream_url = (
+        f"http://mediamtx:{upstream_port}/"
+        f"{media_path.lstrip('/')}"
+    )
+    forwarded_headers = {}
+
+    for header_name in (
+        "accept",
+        "content-type",
+        "if-modified-since",
+        "if-none-match",
+        "range"
+    ):
+        value = request.headers.get(header_name)
+
+        if value:
+            forwarded_headers[header_name] = value
+
+    try:
+        upstream_request = request.app.state.media_proxy_client.build_request(
+            request.method,
+            upstream_url,
+            params=request.query_params,
+            headers=forwarded_headers,
+            content=await request.body()
+        )
+        upstream_response = await request.app.state.media_proxy_client.send(
+            upstream_request
+        )
+    except httpx.RequestError:
+        raise HTTPException(
+            status_code=502,
+            detail="Không thể kết nối máy chủ luồng camera."
+        )
+
+    response_headers = {}
+
+    for header_name in (
+        "accept-ranges",
+        "access-control-allow-headers",
+        "access-control-allow-methods",
+        "access-control-allow-origin",
+        "content-length",
+        "content-range",
+        "content-type",
+        "etag",
+        "last-modified",
+        "set-cookie"
+    ):
+        value = upstream_response.headers.get(header_name)
+
+        if value:
+            response_headers[header_name] = value
+
+    location = upstream_response.headers.get("location")
+
+    if location:
+        response_headers["location"] = (
+            f"/media/{protocol}{location}"
+            if location.startswith("/")
+            else location
+        )
+
+    response_headers["Cache-Control"] = "private, no-store"
+
+    return Response(
+        content=upstream_response.content,
+        status_code=upstream_response.status_code,
+        headers=response_headers,
+        media_type=None
+    )
 
 
 @app.get("/cameras")
@@ -1261,6 +1417,60 @@ def camera_health(camera_id: CameraId):
     return require_camera(camera_id).health()
 
 
+@app.get("/cameras/{camera_id}/calibration")
+def camera_calibration(camera_id: CameraId, request: Request):
+    require_role(request, "admin", "operator", "viewer")
+    scoped_camera_id(request, camera_id)
+    require_camera(camera_id)
+    return camera_registry.calibration(camera_id)
+
+
+@app.put("/cameras/{camera_id}/calibration")
+def update_camera_calibration(
+    camera_id: CameraId,
+    calibration: CameraCalibrationRequest,
+    request: Request
+):
+    identity = require_role(request, "admin")
+    scoped_camera_id(request, camera_id)
+    require_camera(camera_id)
+
+    try:
+        result = camera_registry.update_calibration(
+            camera_id,
+            calibration.thresholds,
+            identity
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    record_audit(
+        identity,
+        "camera.calibration.updated",
+        "camera",
+        camera_id,
+        camera_id=camera_id,
+        details={"thresholds": calibration.thresholds}
+    )
+    return result
+
+
+@app.delete("/cameras/{camera_id}/calibration")
+def reset_camera_calibration(camera_id: CameraId, request: Request):
+    identity = require_role(request, "admin")
+    scoped_camera_id(request, camera_id)
+    require_camera(camera_id)
+    result = camera_registry.reset_calibration(camera_id)
+    record_audit(
+        identity,
+        "camera.calibration.reset",
+        "camera",
+        camera_id,
+        camera_id=camera_id
+    )
+    return result
+
+
 @app.get("/cameras/{camera_id}/state")
 def camera_state(camera_id: CameraId):
     require_camera(camera_id)
@@ -1275,12 +1485,50 @@ def camera_state(camera_id: CameraId):
     return state.__dict__
 
 
+@app.get("/cameras/{camera_id}/preview")
+def camera_preview(camera_id: CameraId):
+    require_camera(camera_id)
+    enabled = (
+        AppSettings.MEDIA_GATEWAY_ENABLED
+        and camera_id == camera_registry.default_camera_id
+    )
+    media_path = AppSettings.MEDIA_PATH
+    query = (
+        "controls=false&muted=true&autoplay=true&"
+        "playsInline=true&disablepictureinpicture=true"
+    )
+    return {
+        "camera_id": camera_id,
+        "enabled": enabled,
+        "preferred": "webrtc" if enabled else "frames",
+        "webrtc_url": (
+            f"/media/webrtc/{media_path}?{query}"
+            if enabled
+            else None
+        ),
+        "hls_url": (
+            f"/media/hls/{media_path}?{query}"
+            if enabled
+            else None
+        ),
+        "webrtc_timeout_ms": AppSettings.MEDIA_WEBRTC_TIMEOUT_MS,
+        "hls_timeout_ms": AppSettings.MEDIA_HLS_TIMEOUT_MS
+    }
+
+
 @app.get("/cameras/{camera_id}/video_feed")
 def camera_video_feed(camera_id: CameraId):
     stream = require_camera(camera_id)
     return StreamingResponse(
         stream.generate_frames(),
-        media_type="multipart/x-mixed-replace; boundary=frame"
+        media_type="multipart/x-mixed-replace; boundary=frame",
+        headers={
+            "Cache-Control": "private, no-store, no-cache, max-age=0",
+            "CDN-Cache-Control": "no-store",
+            "Cloudflare-CDN-Cache-Control": "no-store",
+            "Pragma": "no-cache",
+            "X-Accel-Buffering": "no"
+        }
     )
 
 
@@ -1719,10 +1967,79 @@ def latest_alerts(
             "review_status": row[9] or "new",
             "reviewed_by_username": row[10],
             "reviewed_at": row[11],
-            "review_note": row[12]
+            "review_note": row[12],
+            "event_type": row[13],
+            "clip_available": bool(row[14]),
+            "clip_url": (
+                f"/alerts/{row[0]}/clip"
+                if row[14]
+                else None
+            ),
+            "clip_started_at": row[15],
+            "clip_ended_at": row[16]
         }
         for row in rows
     ]
+
+
+@app.get("/alerts/{alert_id}/clip")
+def alert_clip(alert_id: int, request: Request):
+    require_role(request, "admin", "operator", "viewer")
+    alert = alert_repository.get_by_id(alert_id)
+
+    if alert is None or not alert.get("clip_path"):
+        raise HTTPException(
+            status_code=404,
+            detail="Không tìm thấy clip sự cố."
+        )
+
+    scoped_camera_id(request, alert["camera_id"])
+    root = INCIDENTS_DIR.resolve()
+    clip_path = (root / alert["clip_path"]).resolve()
+
+    if root not in clip_path.parents or not clip_path.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="Không tìm thấy clip sự cố."
+        )
+
+    return FileResponse(
+        clip_path,
+        media_type="video/mp4"
+    )
+
+
+@app.post("/alerts/missed")
+def create_missed_incident(
+    missed_incident: MissedIncidentRequest,
+    request: Request
+):
+    identity = require_role(request, "admin", "operator")
+    camera_id = scoped_camera_id(
+        request,
+        missed_incident.camera_id
+    )
+    require_camera(camera_id)
+    alert = alert_repository.create_missed(
+        camera_id,
+        missed_incident.event_type,
+        missed_incident.occurred_at,
+        identity,
+        missed_incident.note
+    )
+    record_audit(
+        identity,
+        "alert.missed.created",
+        "alert",
+        alert["id"],
+        camera_id=camera_id,
+        details={
+            "event_type": missed_incident.event_type,
+            "occurred_at": missed_incident.occurred_at,
+            "note": missed_incident.note
+        }
+    )
+    return {"created": True, "alert": alert}
 
 
 @app.patch("/alerts/{alert_id}/review")
@@ -2343,7 +2660,7 @@ def list_recordings(date: DateText):
     items = []
 
     for file_path in files:
-        start_time = file_path.stem.replace("-", ":")
+        start_time = file_path.stem[:8].replace("-", ":")
 
         items.append({
             "filename": file_path.name,

@@ -12,3 +12,5 @@ class RiskState:
     risk_level: RiskLevel
     score: float
     reason: str
+    event_type: str = "unknown"
+    center: tuple[float, float] | None = None

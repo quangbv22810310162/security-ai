@@ -30,6 +30,7 @@ class Camera:
         self.open_timeout_ms = AppSettings.CAMERA_OPEN_TIMEOUT_MS
         self.read_timeout_ms = AppSettings.CAMERA_READ_TIMEOUT_MS
         self.rtsp_transport = AppSettings.CAMERA_RTSP_TRANSPORT
+        self.buffer_size = AppSettings.CAMERA_BUFFER_SIZE
 
         if self.rtsp_transport not in {"tcp", "udp"}:
             raise ValueError(
@@ -113,6 +114,7 @@ class Camera:
             if self.connected:
                 self.active_backend = backend
                 self.webcam_backend_offset = backend_index
+                self._configure_capture()
                 break
 
             if self.cap is not None:
@@ -219,6 +221,11 @@ class Camera:
                 if self._is_rtsp_source(self.source)
                 else None
             ),
+            "buffer_size": (
+                self.buffer_size
+                if self._is_network_source(self.source)
+                else None
+            ),
             "webcam_backend": (
                 self._backend_name(self.active_backend)
                 if (
@@ -303,6 +310,17 @@ class Camera:
                 pass
 
         return cv2.VideoCapture(self.source, backend)
+
+    def _configure_capture(self):
+        if (
+            self.cap is None
+            or not self._is_network_source(self.source)
+            or self.buffer_size <= 0
+            or not hasattr(cv2, "CAP_PROP_BUFFERSIZE")
+        ):
+            return
+
+        self.cap.set(cv2.CAP_PROP_BUFFERSIZE, self.buffer_size)
 
     def _capture_backends(self):
         if self.use_ffmpeg and self._is_network_source(self.source):

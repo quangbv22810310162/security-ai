@@ -228,6 +228,7 @@ class RequestProtectionMiddleware:
             body_size
             and method in UNSAFE_METHODS
             and not path.startswith("/__/auth/")
+            and not path.startswith("/media/")
             and not _is_json_content_type(headers.get("content-type", ""))
         ):
             await self._send_error(
@@ -318,9 +319,13 @@ class RequestProtectionMiddleware:
         return None
 
     def _response_headers(self, path, decision):
+        embeds_same_origin_media = path.startswith("/media/")
         headers = [
             (b"x-content-type-options", b"nosniff"),
-            (b"x-frame-options", b"DENY"),
+            (
+                b"x-frame-options",
+                b"SAMEORIGIN" if embeds_same_origin_media else b"DENY"
+            ),
             (b"referrer-policy", b"same-origin"),
             (
                 b"permissions-policy",
@@ -328,7 +333,13 @@ class RequestProtectionMiddleware:
             ),
             (
                 b"content-security-policy",
-                b"frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+                (
+                    b"frame-ancestors 'self'; base-uri 'self'; "
+                    b"object-src 'none'"
+                    if embeds_same_origin_media
+                    else b"frame-ancestors 'none'; base-uri 'self'; "
+                    b"object-src 'none'"
+                )
             ),
             (b"cross-origin-resource-policy", b"same-origin"),
             (b"x-rate-limit-limit", str(decision.limit).encode("ascii")),

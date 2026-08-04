@@ -1,4 +1,4 @@
-const CACHE_NAME = "security-ai-shell-v22";
+const CACHE_NAME = "security-ai-shell-v27";
 const APP_SHELL = [
   "/dashboard",
   "/manifest.webmanifest",
@@ -48,7 +48,8 @@ self.addEventListener("fetch", event => {
     "/reports",
     "/assistant",
     "/snapshots",
-    "/recordings"
+    "/recordings",
+    "/media"
   ];
 
   if (dynamicPrefixes.some(prefix => url.pathname.startsWith(prefix))) {

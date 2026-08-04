@@ -1,11 +1,45 @@
 {$SECURITY_AI_DOMAIN} {
-    encode zstd gzip
-    reverse_proxy api:8000
+    handle_path /media/webrtc/* {
+        forward_auth api:8000 {
+            uri /auth/media
+        }
+
+        reverse_proxy mediamtx:8889 {
+            header_down Location ^/ /media/webrtc/
+            header_down Cache-Control "private, no-store"
+        }
+    }
+
+    handle_path /media/hls/* {
+        forward_auth api:8000 {
+            uri /auth/media
+        }
+
+        reverse_proxy mediamtx:8888 {
+            flush_interval -1
+            header_down Location ^/ /media/hls/
+            header_down Cache-Control "private, no-store"
+        }
+    }
+
+    @camera_stream path /video_feed /cameras/*/video_feed
+
+    handle @camera_stream {
+        reverse_proxy api:8000 {
+            flush_interval -1
+        }
+    }
+
+    handle {
+        encode zstd gzip
+        reverse_proxy api:8000
+    }
 
     header {
         Strict-Transport-Security "max-age=31536000; includeSubDomains"
         X-Content-Type-Options "nosniff"
-        X-Frame-Options "DENY"
+        X-Frame-Options "SAMEORIGIN"
+        Content-Security-Policy "frame-ancestors 'self'"
         Referrer-Policy "same-origin"
         Permissions-Policy "camera=(), microphone=(), geolocation=()"
     }

@@ -10,14 +10,16 @@ Hệ thống giám sát camera bằng YOLO, ByteTrackTracker và FastAPI. Pipeli
 - Detection người, phương tiện, thú nuôi, hành lý và thiết bị; tracking, phân tích hành vi, đánh giá rủi ro và cảnh báo.
 - Nhận diện té ngã và nằm bất động theo chuỗi thời gian; chạy được bằng bbox/motion và có thể bật YOLO11 Pose để tăng độ tin cậy về tư thế.
 - Phân tích cảnh nâng cao gồm tụ tập đông người, đi ngược chiều, hành lý không người trông coi, dấu hiệu nghi đánh nhau và nghi leo trèo.
-- Ghi video theo đoạn, lưu snapshot và xuất incident report PDF.
+- Ghi video theo đoạn, lưu snapshot, tự tạo clip sự cố gồm tối đa 10 giây trước và 15 giây sau cảnh báo, xuất incident report PDF.
 - Dashboard realtime, WebSocket và AI Assistant.
 - RBAC `admin`, `operator`, `viewer`, camera ACL và WebSocket lọc theo user.
 - Đăng ký local, Google Sign-In và phone OTP qua Firebase Authentication.
 - Session cookie HttpOnly, rate limit theo IP+tài khoản, thu hồi session khi đổi mật khẩu và bắt đổi mật khẩu tạm.
 - Admin tạo tài khoản local, phân quyền camera, khóa/mở user và đặt lại mật khẩu tạm.
-- Operator xác nhận, xử lý, đánh dấu báo động nhầm hoặc mở lại cảnh báo.
-- Dashboard hậu kiểm AI tính tỷ lệ duyệt, báo động nhầm và precision proxy từ phản hồi thật.
+- Operator xác nhận cảnh báo đúng/nhầm, ghi nhận sự cố AI bỏ sót, xử lý hoặc mở lại cảnh báo.
+- Dashboard hậu kiểm AI tính precision, recall, F1 proxy, cảnh báo nhầm/giờ và thống kê theo từng hành vi.
+- Admin hiệu chỉnh confidence và ngưỡng hành vi riêng từng camera ngay trên dashboard; cấu hình được lưu trong database.
+- Chống cảnh báo lặp khi tracker đổi ID trong cùng khu vực và khoảng thời gian ngắn.
 - Audit log ghi nhận thao tác quản trị tài khoản và xử lý cảnh báo.
 - Vùng cấm và vùng nằm an toàn dạng polygon được vẽ trên dashboard, lưu riêng theo từng camera.
 - Cảnh báo nền theo từng user/camera và nhiều thiết bị qua Firebase Web Push, Telegram hoặc Zalo OA.
@@ -193,16 +195,39 @@ Kết quả `evaluation-report.json` và `evaluation-summary.csv` nằm trong `e
 
 ### Hậu kiểm AI khi vận hành
 
-Dashboard mục **Chất lượng AI thực tế** tổng hợp phản hồi `acknowledged`, `resolved` và `false_positive` trong 30 ngày. `precision proxy` là tỷ lệ `resolved` trong số cảnh báo đã được phân loại dứt điểm thành `resolved` hoặc `false_positive`; trạng thái `acknowledged` chỉ tính vào review coverage. Chỉ số này giúp phát hiện camera cần hiệu chỉnh nhưng không thay thế precision/recall từ tập video gán nhãn.
+Dashboard mục **Chất lượng AI thực tế** tổng hợp `true_positive`, `resolved`, `false_positive`, `missed` và review coverage trong 30 ngày. Precision proxy dùng cảnh báo đúng/nhầm; recall proxy dùng cảnh báo đúng và sự cố bỏ sót do người vận hành nhập. F1 proxy kết hợp hai chỉ số trên. Kết quả được tách theo hành vi và có thêm cảnh báo nhầm/giờ. Đây là chỉ số vận hành, không thay thế đánh giá offline trên tập video gán nhãn độc lập.
 
 ```env
 AI_QUALITY_WINDOW_DAYS=30
 AI_QUALITY_MIN_LABELED_ALERTS=20
 AI_QUALITY_TARGET_PRECISION=0.90
+AI_QUALITY_TARGET_RECALL=0.85
 AI_QUALITY_TARGET_REVIEW_COVERAGE=0.80
 ```
 
 API: `GET /analytics/ai-quality?camera_id=front-gate&days=30`.
+
+### Clip sự cố và chống cảnh báo lặp
+
+Khi tạo hoặc nâng cấp cảnh báo, worker giữ bộ đệm JPEG trong RAM và ghi clip MP4 H.264 vào `ai/incidents/<camera>/<ngày>`. FPS đầu ra được tính theo thời gian thực tế để clip không bị tua nhanh khi máy xử lý AI chậm hơn FPS mục tiêu. Dashboard chỉ hiện liên kết clip sau khi ghi xong.
+
+```env
+INCIDENT_CLIP_ENABLED=true
+INCIDENT_CLIP_PRE_SECONDS=10
+INCIDENT_CLIP_POST_SECONDS=15
+INCIDENT_CLIP_RETENTION_DAYS=30
+INCIDENT_CLIP_JPEG_QUALITY=80
+ALERT_DUPLICATE_COOLDOWN_SECONDS=8
+ALERT_DUPLICATE_DISTANCE_PIXELS=160
+```
+
+API vận hành: `GET /alerts/{alert_id}/clip`, `PATCH /alerts/{alert_id}/review`, `POST /alerts/missed`.
+
+### Hiệu chỉnh riêng từng camera
+
+Admin mở mục **Hiệu chỉnh AI theo camera**, thay đổi ngưỡng rồi bấm **Lưu và áp dụng**. Worker camera tương ứng được khởi động lại; các camera khác không bị ảnh hưởng. Có thể khôi phục profile từ `.env`/`CAMERAS_JSON` bằng nút **Khôi phục mặc định**.
+
+API: `GET`, `PUT`, `DELETE /cameras/{camera_id}/calibration`.
 
 ### Vùng phân tích theo camera
 
@@ -523,7 +548,7 @@ pip install -r requirements-test.txt
 python -m compileall -q ai tests
 ```
 
-Các tình huống tự động gồm user trái quyền, camera ngoài ACL, đăng nhập/đăng ký Firebase tách biệt, tên hiển thị duy nhất, người chạy vào vùng cấm, chuẩn hóa tốc độ đa độ phân giải, dọn tracker hết hạn, vùng nằm an toàn, vật đỡ sofa/giường, bbox sát mép, tracker tách lớp, vùng leo trèo, đám đông, ngược chiều, hành lý không người trông coi, nghi đánh nhau, nhận diện dao, migration polygon cũ, cảnh báo nâng cấp/đóng, polygon lõm, video lặp, mất/kết nối lại camera, ẩn mật khẩu RTSP, hậu kiểm AI, Firebase Push đa thiết bị, retention, retry cảnh báo, rate limit, payload quá lớn/chunked, CSRF Origin và secret redaction. CI yêu cầu coverage tổng tối thiểu 55% và coverage nhóm `VideoStream + ObjectManager + Event + Decision` tối thiểu 75%. Bộ kiểm thử hiện có 108 regression test và 5 Playwright E2E test.
+Các tình huống tự động gồm user trái quyền, camera ngoài ACL, đăng nhập/đăng ký Firebase tách biệt, tên hiển thị duy nhất, người chạy vào vùng cấm, chuẩn hóa tốc độ đa độ phân giải, dọn tracker hết hạn, vùng nằm an toàn, vật đỡ sofa/giường, bbox sát mép, tracker tách lớp, vùng leo trèo, đám đông, ngược chiều, hành lý không người trông coi, nghi đánh nhau, nhận diện dao, migration polygon cũ, cảnh báo nâng cấp/đóng, chống lặp khi tracker đổi ID, clip trước/sau sự cố, hiệu chỉnh camera, precision/recall/F1 theo hành vi, polygon lõm, video lặp, mất/kết nối lại camera, ẩn mật khẩu RTSP, Firebase Push đa thiết bị, retention, retry cảnh báo, rate limit, payload quá lớn/chunked, CSRF Origin và secret redaction. Validation gần nhất đạt `121` regression test, `7` Playwright E2E và coverage tổng `68%`.
 
 Playwright E2E chạy dashboard thật với backend kiểm thử nhẹ, không tải YOLO hay gọi nhà cung cấp bên ngoài:
 
@@ -533,7 +558,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Năm luồng E2E kiểm tra đăng nhập, role admin/operator/viewer, vẽ/lưu vùng cấm, vùng nằm an toàn, vùng leo trèo, cấu hình Telegram, trạng thái Web Push và hiển thị cảnh báo té ngã Critical. CI cũng chạy Chromium headless cho các luồng này.
+Bảy luồng E2E kiểm tra đăng nhập, role admin/operator/viewer, vẽ/lưu ba loại vùng, cấu hình Telegram/Web Push, hiệu chỉnh camera, ghi nhận sự cố bỏ sót, giao diện mobile và hiển thị cảnh báo té ngã Critical. CI cũng chạy Chromium headless cho các luồng này.
 
 ## Kiến trúc
 

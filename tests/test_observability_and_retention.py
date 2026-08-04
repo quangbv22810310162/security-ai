@@ -27,6 +27,7 @@ class ObservabilityAndRetentionTests(unittest.TestCase):
             "AI_QUALITY_WINDOW_DAYS",
             "AI_QUALITY_MIN_LABELED_ALERTS",
             "AI_QUALITY_TARGET_PRECISION",
+            "AI_QUALITY_TARGET_RECALL",
             "AI_QUALITY_TARGET_REVIEW_COVERAGE",
             "SNAPSHOT_RETENTION_DAYS",
             "ALERT_RETENTION_DAYS",
@@ -42,6 +43,7 @@ class ObservabilityAndRetentionTests(unittest.TestCase):
         AppSettings.AI_QUALITY_WINDOW_DAYS = 30
         AppSettings.AI_QUALITY_MIN_LABELED_ALERTS = 1
         AppSettings.AI_QUALITY_TARGET_PRECISION = 0.6
+        AppSettings.AI_QUALITY_TARGET_RECALL = 0.6
         AppSettings.AI_QUALITY_TARGET_REVIEW_COVERAGE = 0.8
         AppSettings.SNAPSHOT_RETENTION_DAYS = 30
         AppSettings.ALERT_RETENTION_DAYS = 30
@@ -96,7 +98,10 @@ class ObservabilityAndRetentionTests(unittest.TestCase):
         self.assertEqual(summary["review_coverage"], 0.8)
         self.assertEqual(summary["false_positive_rate"], 0.3333)
         self.assertEqual(result["status"], "healthy")
-        self.assertIn("không thay thế precision/recall", result["note"])
+        self.assertEqual(summary["recall_proxy"], 1.0)
+        self.assertEqual(summary["f1_proxy"], 0.8)
+        self.assertEqual(summary["missed"], 0)
+        self.assertIn("proxy từ nhãn vận hành", result["note"])
 
     def test_prometheus_metrics_have_bounded_labels_and_camera_signals(self):
         metrics = PrometheusMetrics(clock=lambda: 100.0)
@@ -149,6 +154,46 @@ class ObservabilityAndRetentionTests(unittest.TestCase):
         self.assertIn(
             'security_ai_precision_proxy_ratio{camera_id="front-gate"} 0.9',
             output
+        )
+
+    def test_quality_reports_precision_recall_f1_by_behavior(self):
+        rows = [
+            self._alert(
+                "camera-a",
+                "true_positive",
+                self.now - 60,
+                "person_fall_detected"
+            ),
+            self._alert(
+                "camera-a",
+                "false_positive",
+                self.now - 50,
+                "person_fall_detected"
+            ),
+            self._alert(
+                "camera-a",
+                "missed",
+                self.now - 40,
+                "person_fall_detected"
+            )
+        ]
+
+        with self.database.engine.begin() as connection:
+            connection.execute(insert(self.database.alerts), rows)
+
+        result = AIQualityService(
+            alert_reader=AlertReader(),
+            clock=lambda: self.now
+        ).build("camera-a", 30)
+        summary = result["summary"]
+
+        self.assertEqual(summary["precision_proxy"], 0.5)
+        self.assertEqual(summary["recall_proxy"], 0.5)
+        self.assertEqual(summary["f1_proxy"], 0.5)
+        self.assertEqual(summary["missed"], 1)
+        self.assertEqual(
+            result["by_event_type"][0]["event_type"],
+            "person_fall_detected"
         )
 
     def test_readiness_checks_database_without_failing_for_offline_camera(self):
@@ -220,6 +265,7 @@ class ObservabilityAndRetentionTests(unittest.TestCase):
             service = DataRetentionService(
                 database=self.database,
                 snapshot_root=snapshot_root,
+                incident_root=snapshot_root / "incidents",
                 clock=lambda: self.now
             )
 
@@ -254,11 +300,17 @@ class ObservabilityAndRetentionTests(unittest.TestCase):
             self.assertEqual(count, 1)
 
     @staticmethod
-    def _alert(camera_id, review_status, timestamp):
+    def _alert(
+        camera_id,
+        review_status,
+        timestamp,
+        event_type="unknown"
+    ):
         return {
             "camera_id": camera_id,
             "tracker_id": 1,
             "object_type": "person",
+            "event_type": event_type,
             "risk_level": "high",
             "score": 0.9,
             "reason": "test",

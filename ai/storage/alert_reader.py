@@ -23,7 +23,11 @@ class AlertReader:
             table.c.review_status,
             table.c.reviewed_by_username,
             table.c.reviewed_at,
-            table.c.review_note
+            table.c.review_note,
+            table.c.event_type,
+            table.c.clip_path,
+            table.c.clip_started_at,
+            table.c.clip_ended_at
         )
 
         if camera_id:
@@ -52,6 +56,7 @@ class AlertReader:
         table = self.database.alerts
         statement = select(
             table.c.camera_id,
+            table.c.event_type,
             table.c.risk_level,
             table.c.review_status,
             func.count().label("count")
@@ -67,10 +72,12 @@ class AlertReader:
 
         statement = statement.group_by(
             table.c.camera_id,
+            table.c.event_type,
             table.c.risk_level,
             table.c.review_status
         ).order_by(
             table.c.camera_id,
+            table.c.event_type,
             table.c.risk_level,
             table.c.review_status
         )

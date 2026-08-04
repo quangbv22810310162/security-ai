@@ -229,7 +229,7 @@ def create_camera_assets_router(
             {
                 "camera_id": camera_id,
                 "filename": file_path.name,
-                "start_time": file_path.stem.replace("-", ":"),
+                "start_time": file_path.stem[:8].replace("-", ":"),
                 "url": (
                     f"/cameras/{camera_id}/recordings/"
                     f"{date}/{file_path.name}"

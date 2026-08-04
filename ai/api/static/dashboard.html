@@ -135,7 +135,10 @@
     .live-tag::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--color-danger); animation:pulse 1.7s infinite; }
 
     .camera-wrap { position:relative; overflow:hidden; aspect-ratio:16/9; border:1px solid var(--color-border); border-radius:14px; background:#030712; }
-    .camera-wrap img { width:100%; height:100%; display:block; object-fit:contain; }
+    .camera-wrap img,
+    .camera-wrap iframe { width:100%; height:100%; display:block; object-fit:contain; }
+    .camera-wrap iframe { border:0; background:#000; pointer-events:none; }
+    .camera-media-hidden { display:none !important; }
     .camera-wrap::after { content:""; position:absolute; inset:0; pointer-events:none; background:linear-gradient(180deg,rgba(0,0,0,.04),transparent 60%,rgba(0,0,0,.34)); }
     .zone-canvas { position:absolute; z-index:3; inset:0; width:100%; height:100%; pointer-events:none; }
     .zone-canvas.editing { cursor:crosshair; pointer-events:auto; }
@@ -602,6 +605,14 @@
       font-size:22px;
     }
     .quality-note { margin-top:11px; font-size:12px; color:var(--color-muted); }
+    .quality-table { width:100%; margin-top:12px; border-collapse:collapse; font-size:12px; }
+    .quality-table th, .quality-table td { padding:7px 5px; border-bottom:1px solid var(--color-border); text-align:left; }
+    .quality-table th { color:var(--color-muted); }
+    .quality-feedback-form { display:grid; gap:9px; margin-top:14px; padding-top:12px; border-top:1px solid var(--color-border); }
+    .quality-feedback-grid, .calibration-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+    .calibration-panel { display:none; }
+    .calibration-panel.visible { display:block; }
+    .calibration-actions { display:flex; flex-wrap:wrap; gap:9px; margin-top:12px; }
     .admin-operations-section { margin-bottom:22px; padding-bottom:20px; border-bottom:1px solid var(--color-border); }
     .operations-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
     .retention-panel { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-top:12px; padding:12px; border:1px solid var(--color-border); border-radius:12px; background:rgba(15,23,42,.4); }
@@ -770,7 +781,7 @@
       <div class="content-stack">
         <section class="card" id="live-camera">
           <div class="card-header"><div class="card-title-wrap"><h2>CAMERA GIÁM SÁT TRỰC TIẾP</h2><div class="card-subtitle">Luồng nhận diện và theo dõi đối tượng theo thời gian thực</div></div><div class="header-actions"><select class="camera-selector" id="camera_selector" aria-label="Chọn camera"></select><button class="secondary camera-restart-button" id="restart_camera_button" type="button">Khởi động lại</button><span class="live-tag">TRỰC TIẾP</span></div></div>
-          <div class="camera-wrap" id="camera_wrap"><img id="live_camera_image" alt="Luồng camera giám sát trực tiếp"><canvas id="zone_canvas" class="zone-canvas" aria-label="Các vùng phân tích của camera"></canvas><span class="camera-corner tl"></span><span class="camera-corner tr"></span><span class="camera-corner bl"></span><span class="camera-corner br"></span><div class="camera-badge" id="camera_badge">Đang tải camera...</div></div>
+          <div class="camera-wrap" id="camera_wrap"><iframe id="live_camera_media" class="camera-media-hidden" title="Luồng camera thời gian thực" allow="autoplay; fullscreen"></iframe><img id="live_camera_image" alt="Luồng camera giám sát trực tiếp"><canvas id="zone_canvas" class="zone-canvas" aria-label="Các vùng phân tích và nhận diện của camera"></canvas><span class="camera-corner tl"></span><span class="camera-corner tr"></span><span class="camera-corner bl"></span><span class="camera-corner br"></span><div class="camera-badge" id="camera_badge">Đang tải camera...</div></div>
           <div class="zone-tools" id="zone_tools">
             <select id="zone_type_select" aria-label="Loại vùng camera">
               <option value="restricted">Vùng cấm</option>
@@ -784,6 +795,13 @@
             <button id="zone_save_button" type="button" disabled>Lưu vùng cấm</button>
             <button class="danger" id="zone_delete_button" type="button">Xóa vùng cấm</button>
           </div>
+        </section>
+
+        <section class="card calibration-panel" id="camera-calibration">
+          <div class="card-header"><div><h2>HIỆU CHỈNH AI THEO CAMERA</h2><div class="card-subtitle">Điều chỉnh ngưỡng theo góc quay và môi trường thực tế; camera sẽ khởi động lại sau khi lưu</div></div><button class="secondary" id="refresh_calibration" type="button">Làm mới</button></div>
+          <div id="calibration_fields" class="calibration-grid"><small>Đang tải cấu hình...</small></div>
+          <div class="calibration-actions"><button id="save_calibration" type="button">Lưu và áp dụng</button><button class="danger" id="reset_calibration" type="button">Khôi phục mặc định</button></div>
+          <div id="calibration_status" class="muted"></div>
         </section>
 
         <section class="card" id="notification-settings">
@@ -905,8 +923,38 @@
         new: "Chưa xử lý",
         acknowledged: "Đã xem",
         resolved: "Đã xử lý",
-        false_positive: "Báo động nhầm"
+        false_positive: "Báo động nhầm",
+        true_positive: "Cảnh báo đúng",
+        missed: "Hệ thống bỏ sót"
     };
+
+    const EVENT_TYPE_MAP = {
+        person_fall_detected: "Té ngã",
+        person_lying_still: "Nằm bất động",
+        person_running: "Chạy bất thường",
+        person_in_restricted_zone: "Đi vào vùng cấm",
+        person_wrong_way: "Đi ngược chiều",
+        crowd_detected: "Tụ tập đông người",
+        possible_fight: "Nghi đánh nhau",
+        possible_climbing: "Nghi leo trèo",
+        unattended_object: "Hành lý bị bỏ quên",
+        weapon_detected: "Phát hiện vũ khí",
+        unknown: "Chưa xác định"
+    };
+
+    const CALIBRATION_FIELDS = [
+        ["confidence", "Độ tin cậy nhận diện", 0.01],
+        ["running_speed_threshold", "Ngưỡng tốc độ chạy", 1],
+        ["standing_duration_seconds", "Thời gian đứng lâu (giây)", 1],
+        ["loitering_seconds", "Thời gian lang thang (giây)", 1],
+        ["fall_aspect_ratio_threshold", "Tỷ lệ khung người khi ngã", 0.05],
+        ["fall_vertical_speed_threshold", "Tốc độ rơi dọc", 0.01],
+        ["fall_confirmation_seconds", "Thời gian xác nhận ngã (giây)", 0.1],
+        ["lying_duration_seconds", "Thời gian nằm bất động (giây)", 1],
+        ["crowd_count_threshold", "Số người tạo thành đám đông", 1],
+        ["fight_confirmation_seconds", "Thời gian xác nhận đánh nhau", 0.1],
+        ["climbing_confirmation_seconds", "Thời gian xác nhận leo trèo", 0.1]
+    ];
 
     const AUDIT_ACTION_MAP = {
         "user.created": "Tạo tài khoản",
@@ -1067,6 +1115,11 @@
         return REVIEW_STATUS_MAP[key] || "Không xác định";
     }
 
+    function eventTypeLabel(value) {
+        const key = String(value ?? "unknown").toLowerCase();
+        return EVENT_TYPE_MAP[key] || key.replaceAll("_", " ");
+    }
+
     function auditActionLabel(value) {
         return AUDIT_ACTION_MAP[value] || String(value || "Thao tác");
     }
@@ -1109,6 +1162,11 @@
 
         const stats = state.stats || {};
         const objects = state.objects || [];
+        updateVisionOverlay({
+            frame_width: stats.frame_width,
+            frame_height: stats.frame_height,
+            objects
+        });
 
         document.getElementById("active_objects").innerText =
             stats.active_objects ?? 0;
@@ -1365,12 +1423,13 @@ Tổng số cảnh báo hiện tại: ${alerts.length}`;
                     <b class="${risk}">${escapeHtml(riskLabel(risk))}</b> |
                     ${escapeHtml(statusLabel(alert.status).toUpperCase())}
                     <br>
-                    ID ${escapeHtml(alert.tracker_id)} |
+                    ID ${escapeHtml(alert.tracker_id ?? "—")} |
                     ${escapeHtml(objectLabel(alert.object_type))}
                     <br>
                     ${escapeHtml(translateText(alert.reason || "Không có lý do."))}
                     <br>
                     <small>${escapeHtml(formatTime(alert.timestamp))}</small>
+                    ${alert.clip_url ? `<br><a href="${escapeHtml(alert.clip_url)}" target="_blank" rel="noopener">Xem clip sự cố 25 giây</a>` : ""}
                     <div class="alert-review-meta">
                       Xử lý: <b class="review-${escapeHtml(reviewStatus.replaceAll("_", "-"))}">${escapeHtml(reviewStatusLabel(reviewStatus))}</b>
                       ${alert.reviewed_by_username ? ` · ${escapeHtml(alert.reviewed_by_username)}` : ""}
@@ -1380,6 +1439,7 @@ Tổng số cảnh báo hiện tại: ${alerts.length}`;
                     ${canReview ? `
                       <div class="alert-review-actions">
                         <button class="secondary" type="button" data-review="acknowledged">Đã xem</button>
+                        <button class="secondary" type="button" data-review="true_positive">Cảnh báo đúng</button>
                         <button type="button" data-review="resolved">Đã xử lý</button>
                         <button class="secondary" type="button" data-review="false_positive">Báo động nhầm</button>
                         ${reviewStatus !== "new" ? '<button class="secondary" type="button" data-review="new">Mở lại</button>' : ""}
@@ -1775,13 +1835,24 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
     let zoneEditing = false;
     let zoneDraftType = "restricted";
     let cameraFrameTimer = null;
+    let cameraFrameDeadlineTimer = null;
+    let cameraMediaTimer = null;
+    let cameraMediaProbeTimer = null;
     let cameraFeedMode = null;
+    let cameraPreviewConfig = null;
+    let latestVisionObjects = [];
+    let latestVisionFrame = { width: 0, height: 0 };
 
-    const MOBILE_CAMERA_FRAME_INTERVAL_MS = 500;
+    const MOBILE_CAMERA_FRAME_INTERVAL_MS = 200;
+    const CAMERA_FRAME_REQUEST_TIMEOUT_MS = 5000;
     const prefersMobileCameraFrames = (
         window.matchMedia("(max-width: 900px)").matches
         || window.matchMedia("(pointer: coarse)").matches
         || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+    );
+    const prefersPollingCameraFrames = (
+        prefersMobileCameraFrames
+        || window.location.protocol === "https:"
     );
 
     const zoneCanvas = document.getElementById("zone_canvas");
@@ -1835,10 +1906,30 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
             cameraFrameTimer = null;
         }
 
+        if (cameraFrameDeadlineTimer !== null) {
+            clearTimeout(cameraFrameDeadlineTimer);
+            cameraFrameDeadlineTimer = null;
+        }
+
+        if (cameraMediaTimer !== null) {
+            clearTimeout(cameraMediaTimer);
+            cameraMediaTimer = null;
+        }
+
+        if (cameraMediaProbeTimer !== null) {
+            clearInterval(cameraMediaProbeTimer);
+            cameraMediaProbeTimer = null;
+        }
+
         cameraFeedMode = null;
         const cameraImage = document.getElementById("live_camera_image");
+        const cameraMedia = document.getElementById("live_camera_media");
         cameraImage.onload = null;
         cameraImage.onerror = null;
+        cameraMedia.onload = null;
+        cameraMedia.src = "about:blank";
+        cameraMedia.classList.add("camera-media-hidden");
+        cameraImage.classList.remove("camera-media-hidden");
     }
 
     function cameraFrameUrl(cameraId) {
@@ -1882,6 +1973,11 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
         const cameraImage = document.getElementById("live_camera_image");
         const cameraBadge = document.getElementById("camera_badge");
         cameraImage.onload = () => {
+            if (cameraFrameDeadlineTimer !== null) {
+                clearTimeout(cameraFrameDeadlineTimer);
+                cameraFrameDeadlineTimer = null;
+            }
+
             if (
                 cameraFeedMode !== "frames"
                 || cameraId !== selectedCameraId
@@ -1898,6 +1994,11 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
             );
         };
         cameraImage.onerror = () => {
+            if (cameraFrameDeadlineTimer !== null) {
+                clearTimeout(cameraFrameDeadlineTimer);
+                cameraFrameDeadlineTimer = null;
+            }
+
             if (
                 cameraFeedMode !== "frames"
                 || cameraId !== selectedCameraId
@@ -1908,17 +2009,31 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
             cameraBadge.textContent = "Đang kết nối lại camera...";
             scheduleCameraFrame(cameraId, 1500);
         };
+        cameraFrameDeadlineTimer = setTimeout(() => {
+            cameraFrameDeadlineTimer = null;
+
+            if (
+                cameraFeedMode !== "frames"
+                || cameraId !== selectedCameraId
+            ) {
+                return;
+            }
+
+            cameraImage.onload = null;
+            cameraImage.onerror = null;
+            cameraImage.removeAttribute("src");
+            cameraBadge.textContent = "Khởi tạo lại luồng camera...";
+            scheduleCameraFrame(cameraId, 0);
+        }, CAMERA_FRAME_REQUEST_TIMEOUT_MS);
         cameraImage.src = cameraFrameUrl(cameraId);
     }
 
-    function startCameraFeed(forceFrames = prefersMobileCameraFrames) {
-        if (!selectedCameraId) {
-            return;
-        }
-
-        stopCameraFeed();
-        const cameraId = selectedCameraId;
+    function startLegacyCameraFeed(
+        cameraId,
+        forceFrames = prefersPollingCameraFrames
+    ) {
         const cameraImage = document.getElementById("live_camera_image");
+        cameraImage.classList.remove("camera-media-hidden");
 
         if (forceFrames) {
             cameraFeedMode = "frames";
@@ -1932,13 +2047,164 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
                 cameraFeedMode === "mjpeg"
                 && cameraId === selectedCameraId
             ) {
-                startCameraFeed(true);
+                stopCameraFeed();
+                startLegacyCameraFeed(cameraId, true);
             }
         };
         cameraImage.src = (
             `/cameras/${encodeURIComponent(cameraId)}`
             + `/video_feed?t=${Date.now()}`
         );
+    }
+
+    function markEmbeddedMediaReady(cameraId, mode) {
+        if (cameraId !== selectedCameraId || cameraFeedMode !== mode) {
+            return;
+        }
+
+        if (cameraMediaTimer !== null) {
+            clearTimeout(cameraMediaTimer);
+            cameraMediaTimer = null;
+        }
+
+        if (cameraMediaProbeTimer !== null) {
+            clearInterval(cameraMediaProbeTimer);
+            cameraMediaProbeTimer = null;
+        }
+
+        const protocolLabel = mode === "webrtc" ? "WebRTC" : "HLS";
+        document.getElementById("camera_badge").textContent =
+            `${cameraNames[cameraId] || cameraId} · ${protocolLabel}`;
+        resizeZoneCanvas();
+    }
+
+    function fallbackEmbeddedMedia(cameraId, mode, config) {
+        if (cameraId !== selectedCameraId || cameraFeedMode !== mode) {
+            return;
+        }
+
+        stopCameraFeed();
+        cameraPreviewConfig = config;
+
+        if (mode === "webrtc" && config.hls_url) {
+            startEmbeddedCameraFeed(cameraId, "hls", config);
+            return;
+        }
+
+        document.getElementById("camera_badge").textContent =
+            "Đang dùng luồng tương thích...";
+        startLegacyCameraFeed(cameraId, prefersPollingCameraFrames);
+    }
+
+    function probeEmbeddedMedia(cameraId, mode, config) {
+        if (cameraId !== selectedCameraId || cameraFeedMode !== mode) {
+            return;
+        }
+
+        const cameraMedia = document.getElementById("live_camera_media");
+        let video = null;
+
+        try {
+            video = cameraMedia.contentDocument?.querySelector("video");
+        } catch (error) {
+            return;
+        }
+
+        if (!video) {
+            return;
+        }
+
+        if (video.dataset.securityAiBound !== "true") {
+            video.dataset.securityAiBound = "true";
+            video.addEventListener(
+                "playing",
+                () => markEmbeddedMediaReady(cameraId, mode),
+                { once: true }
+            );
+            video.addEventListener(
+                "error",
+                () => fallbackEmbeddedMedia(cameraId, mode, config),
+                { once: true }
+            );
+        }
+
+        if (video.readyState >= 2 && !video.paused) {
+            markEmbeddedMediaReady(cameraId, mode);
+        }
+    }
+
+    function startEmbeddedCameraFeed(cameraId, mode, config) {
+        const cameraMedia = document.getElementById("live_camera_media");
+        const cameraImage = document.getElementById("live_camera_image");
+        const targetUrl = mode === "webrtc"
+            ? config.webrtc_url
+            : config.hls_url;
+
+        if (!targetUrl) {
+            startLegacyCameraFeed(cameraId, prefersPollingCameraFrames);
+            return;
+        }
+
+        cameraFeedMode = mode;
+        cameraImage.classList.add("camera-media-hidden");
+        cameraImage.removeAttribute("src");
+        cameraMedia.classList.remove("camera-media-hidden");
+        document.getElementById("camera_badge").textContent = mode === "webrtc"
+            ? "Đang kết nối WebRTC..."
+            : "Đang kết nối luồng dự phòng HLS...";
+
+        cameraMedia.onload = () => {
+            probeEmbeddedMedia(cameraId, mode, config);
+        };
+        cameraMedia.src = `${targetUrl}&t=${Date.now()}`;
+        cameraMediaProbeTimer = setInterval(
+            () => probeEmbeddedMedia(cameraId, mode, config),
+            250
+        );
+        const timeout = mode === "webrtc"
+            ? config.webrtc_timeout_ms
+            : config.hls_timeout_ms;
+        cameraMediaTimer = setTimeout(
+            () => fallbackEmbeddedMedia(cameraId, mode, config),
+            Number(timeout) || (mode === "webrtc" ? 6000 : 10000)
+        );
+    }
+
+    async function startCameraFeed(forceFrames = false) {
+        if (!selectedCameraId) {
+            return;
+        }
+
+        stopCameraFeed();
+        const cameraId = selectedCameraId;
+
+        if (forceFrames) {
+            startLegacyCameraFeed(cameraId, true);
+            return;
+        }
+
+        try {
+            const response = await fetch(
+                `/cameras/${encodeURIComponent(cameraId)}/preview`,
+                { cache: "no-store" }
+            );
+            const config = await response.json();
+
+            if (cameraId !== selectedCameraId) {
+                return;
+            }
+
+            cameraPreviewConfig = config;
+
+            if (response.ok && config.enabled && config.webrtc_url) {
+                startEmbeddedCameraFeed(cameraId, "webrtc", config);
+                return;
+            }
+        } catch (error) {
+            console.warn("Không thể khởi tạo media gateway:", error);
+        }
+
+        startLegacyCameraFeed(cameraId, prefersPollingCameraFrames);
     }
 
     document.addEventListener("visibilitychange", () => {
@@ -1955,12 +2221,21 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
         const image = document.getElementById("live_camera_image");
         const canvasWidth = zoneCanvas.width;
         const canvasHeight = zoneCanvas.height;
+        const usesEmbeddedMedia = ["webrtc", "hls"].includes(
+            cameraFeedMode
+        );
+        const sourceWidth = usesEmbeddedMedia
+            ? latestVisionFrame.width
+            : image.naturalWidth;
+        const sourceHeight = usesEmbeddedMedia
+            ? latestVisionFrame.height
+            : image.naturalHeight;
 
-        if (!image.naturalWidth || !image.naturalHeight) {
+        if (!sourceWidth || !sourceHeight) {
             return { x: 0, y: 0, width: canvasWidth, height: canvasHeight };
         }
 
-        const imageRatio = image.naturalWidth / image.naturalHeight;
+        const imageRatio = sourceWidth / sourceHeight;
         const canvasRatio = canvasWidth / canvasHeight;
 
         if (imageRatio > canvasRatio) {
@@ -1980,6 +2255,74 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
             width,
             height: canvasHeight
         };
+    }
+
+    function updateVisionOverlay(payload = {}) {
+        latestVisionObjects = Array.isArray(payload.objects)
+            ? payload.objects
+            : [];
+        latestVisionFrame = {
+            width: Number(payload.frame_width) || latestVisionFrame.width,
+            height: Number(payload.frame_height) || latestVisionFrame.height
+        };
+        drawZoneOverlay();
+    }
+
+    function drawVisionOverlay(imageRect) {
+        if (
+            !["webrtc", "hls"].includes(cameraFeedMode)
+            || !latestVisionFrame.width
+            || !latestVisionFrame.height
+        ) {
+            return;
+        }
+
+        const riskColors = {
+            critical: "#ef4444",
+            high: "#fb7185",
+            medium: "#f59e0b",
+            low: "#38bdf8",
+            none: "#22c55e"
+        };
+
+        latestVisionObjects.forEach(object => {
+            const bbox = Array.isArray(object.bbox) ? object.bbox : [];
+
+            if (bbox.length !== 4 || bbox.some(value => !Number.isFinite(Number(value)))) {
+                return;
+            }
+
+            const x = imageRect.x
+                + Number(bbox[0]) / latestVisionFrame.width * imageRect.width;
+            const y = imageRect.y
+                + Number(bbox[1]) / latestVisionFrame.height * imageRect.height;
+            const width = (
+                Number(bbox[2]) - Number(bbox[0])
+            ) / latestVisionFrame.width * imageRect.width;
+            const height = (
+                Number(bbox[3]) - Number(bbox[1])
+            ) / latestVisionFrame.height * imageRect.height;
+
+            if (width <= 1 || height <= 1) {
+                return;
+            }
+
+            const risk = String(object.risk_level || "none").toLowerCase();
+            const color = riskColors[risk] || riskColors.none;
+            zoneContext.strokeStyle = color;
+            zoneContext.lineWidth = 2.5;
+            zoneContext.strokeRect(x, y, width, height);
+
+            const label = `${objectLabel(object.object_type)} #${object.tracker_id}`
+                + ` · ${riskLabel(risk)}`;
+            zoneContext.font = "600 13px system-ui, sans-serif";
+            const labelWidth = zoneContext.measureText(label).width + 14;
+            const labelY = Math.max(imageRect.y + 20, y);
+            zoneContext.fillStyle = color;
+            zoneContext.fillRect(x, labelY - 20, labelWidth, 20);
+            zoneContext.fillStyle = "#07111f";
+            zoneContext.fillText(label, x + 7, labelY - 5);
+        });
     }
 
     function drawZoneOverlay() {
@@ -2045,6 +2388,8 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
                 });
             }
         });
+
+        drawVisionOverlay(imageRect);
     }
 
     function setZoneInstruction(message) {
@@ -2426,21 +2771,173 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
                 needs_attention: "Cần hiệu chỉnh hoặc tăng tỷ lệ duyệt",
                 insufficient_data: "Chưa đủ mẫu đã duyệt"
             }[result.status] || result.status;
+            const eventRows = (result.by_event_type || []).map(item => `
+              <tr>
+                <td>${escapeHtml(eventTypeLabel(item.event_type))}</td>
+                <td>${formatQualityRatio(item.precision_proxy)}</td>
+                <td>${formatQualityRatio(item.recall_proxy)}</td>
+                <td>${formatQualityRatio(item.f1_proxy)}</td>
+                <td>${Number(item.labeled)}</td>
+              </tr>
+            `).join("");
+            const canOperate = ["admin", "operator"].includes(
+                currentIdentity?.role
+            );
+            const eventOptions = Object.entries(EVENT_TYPE_MAP)
+                .filter(([key]) => key !== "unknown")
+                .map(([key, label]) => `<option value="${key}">${escapeHtml(label)}</option>`)
+                .join("");
             box.innerHTML = `
               <div class="quality-grid">
                 <div class="quality-metric"><span>Độ chính xác hậu kiểm</span><strong>${formatQualityRatio(summary.precision_proxy)}</strong></div>
+                <div class="quality-metric"><span>Khả năng phát hiện</span><strong>${formatQualityRatio(summary.recall_proxy)}</strong></div>
+                <div class="quality-metric"><span>Điểm F1</span><strong>${formatQualityRatio(summary.f1_proxy)}</strong></div>
                 <div class="quality-metric"><span>Tỷ lệ đã duyệt</span><strong>${formatQualityRatio(summary.review_coverage)}</strong></div>
                 <div class="quality-metric"><span>Báo động nhầm</span><strong>${formatQualityRatio(summary.false_positive_rate)}</strong></div>
+                <div class="quality-metric"><span>Báo động nhầm / giờ</span><strong>${Number(summary.false_positives_per_hour).toFixed(3)}</strong></div>
+                <div class="quality-metric"><span>Sự cố bị bỏ sót</span><strong>${Number(summary.missed)}</strong></div>
                 <div class="quality-metric"><span>Mẫu đã phân loại</span><strong>${Number(summary.labeled)}</strong></div>
               </div>
+              ${eventRows ? `<table class="quality-table"><thead><tr><th>Hành vi</th><th>Precision</th><th>Recall</th><th>F1</th><th>Mẫu</th></tr></thead><tbody>${eventRows}</tbody></table>` : ""}
               <div class="quality-note"><b>${escapeHtml(statusText)}</b> · ${escapeHtml(result.note)}</div>
+              ${canOperate ? `
+                <form class="quality-feedback-form" id="missed_incident_form">
+                  <b>Ghi nhận sự cố AI bỏ sót</b>
+                  <div class="quality-feedback-grid">
+                    <label class="field"><span>Loại sự cố</span><select id="missed_event_type">${eventOptions}</select></label>
+                    <label class="field"><span>Thời điểm</span><input id="missed_occurred_at" type="datetime-local" required></label>
+                  </div>
+                  <label class="field"><span>Ghi chú</span><input id="missed_note" maxlength="500" placeholder="Mô tả ngắn tình huống bị bỏ sót"></label>
+                  <button type="submit">Ghi nhận bỏ sót</button>
+                </form>
+              ` : ""}
             `;
+
+            const missedForm = document.getElementById(
+                "missed_incident_form"
+            );
+
+            if (missedForm) {
+                const now = new Date();
+                now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+                document.getElementById("missed_occurred_at").value = (
+                    now.toISOString().slice(0, 16)
+                );
+                missedForm.addEventListener("submit", submitMissedIncident);
+            }
         } catch (error) {
             box.innerHTML = (
                 "<small>Không thể tải dữ liệu hậu kiểm AI. " +
                 "Vui lòng kiểm tra kết nối máy chủ rồi thử lại.</small>"
             );
         }
+    }
+
+    async function submitMissedIncident(event) {
+        event.preventDefault();
+        const occurredAt = new Date(
+            document.getElementById("missed_occurred_at").value
+        ).getTime() / 1000;
+        const response = await fetch("/alerts/missed", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                camera_id: selectedCameraId,
+                event_type: document.getElementById(
+                    "missed_event_type"
+                ).value,
+                occurred_at: occurredAt,
+                note: document.getElementById("missed_note").value.trim()
+            })
+        });
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            window.alert(result.detail || "Không thể ghi nhận sự cố bỏ sót.");
+            return;
+        }
+
+        await Promise.all([loadAIQuality(), loadLatestAlerts()]);
+    }
+
+    async function loadCameraCalibration() {
+        const container = document.getElementById("calibration_fields");
+
+        if (!selectedCameraId || currentIdentity?.role !== "admin") {
+            return;
+        }
+
+        try {
+            const response = await fetch(
+                `/cameras/${encodeURIComponent(selectedCameraId)}/calibration`
+            );
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(result.detail || "Không thể tải hiệu chỉnh.");
+            }
+
+            container.innerHTML = CALIBRATION_FIELDS.map(
+                ([key, label, step]) => `
+                  <label class="field"><span>${escapeHtml(label)}</span><input type="number" data-calibration="${key}" step="${step}" value="${Number(result.thresholds[key])}"></label>
+                `
+            ).join("");
+            document.getElementById("calibration_status").textContent = (
+                result.updated_at
+                    ? `Cập nhật gần nhất: ${formatTime(result.updated_at)} bởi ${result.updated_by_username || "quản trị viên"}.`
+                    : "Đang dùng cấu hình mặc định."
+            );
+        } catch (error) {
+            container.innerHTML = `<small>${escapeHtml(error.message || error)}</small>`;
+        }
+    }
+
+    async function saveCameraCalibration() {
+        const thresholds = {};
+
+        document.querySelectorAll("[data-calibration]").forEach(input => {
+            thresholds[input.dataset.calibration] = Number(input.value);
+        });
+        const response = await fetch(
+            `/cameras/${encodeURIComponent(selectedCameraId)}/calibration`,
+            {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ thresholds })
+            }
+        );
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            window.alert(result.detail || "Không thể lưu hiệu chỉnh.");
+            return;
+        }
+
+        document.getElementById("calibration_status").textContent = (
+            "Đã lưu. Camera đang khởi động lại với ngưỡng mới."
+        );
+        await loadCameraCalibration();
+        startCameraFeed();
+    }
+
+    async function resetCameraCalibration() {
+        if (!window.confirm("Khôi phục toàn bộ ngưỡng mặc định của camera này?")) {
+            return;
+        }
+
+        const response = await fetch(
+            `/cameras/${encodeURIComponent(selectedCameraId)}/calibration`,
+            { method: "DELETE" }
+        );
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            window.alert(result.detail || "Không thể khôi phục hiệu chỉnh.");
+            return;
+        }
+
+        await loadCameraCalibration();
+        startCameraFeed();
     }
 
     function renderNotificationSettings(result) {
@@ -3014,6 +3511,8 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
         }
 
         const cameraBadge = document.getElementById("camera_badge");
+        latestVisionObjects = [];
+        latestVisionFrame = { width: 0, height: 0 };
         cameraBadge.textContent = (
             cameraNames[selectedCameraId] || selectedCameraId
         );
@@ -3021,6 +3520,7 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
         loadCameraZones();
         loadNotificationSettings();
         loadAIQuality();
+        loadCameraCalibration();
         loadState();
         loadRecordingDates();
         loadSnapshotGallery();
@@ -3037,6 +3537,19 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
     document.getElementById("restart_camera_button").addEventListener(
         "click",
         restartSelectedCamera
+    );
+
+    document.getElementById("refresh_calibration").addEventListener(
+        "click",
+        loadCameraCalibration
+    );
+    document.getElementById("save_calibration").addEventListener(
+        "click",
+        saveCameraCalibration
+    );
+    document.getElementById("reset_calibration").addEventListener(
+        "click",
+        resetCameraCalibration
     );
 
     async function restartSelectedCamera() {
@@ -3153,6 +3666,11 @@ Số lượt hội thoại: ${data.conversation_count ?? 0}`;
                 setTimeout(() => {
                     title.innerText = "TRUNG TÂM GIÁM SÁT AN NINH AI";
                 }, 3000);
+            } else if (
+                data.type === "vision_update"
+                && data.camera_id === selectedCameraId
+            ) {
+                updateVisionOverlay(data.payload || {});
             }
         };
 
@@ -4175,9 +4693,14 @@ function configureRoleInterface(identity) {
         "visible",
         isAdmin
     );
+    document.getElementById("camera-calibration").classList.toggle(
+        "visible",
+        isAdmin
+    );
     updateZoneButtons();
 
     if (isAdmin) {
+        loadCameraCalibration();
         loadOperations();
         loadDataRetention();
         loadAdminUsers();
@@ -4464,8 +4987,14 @@ function ensureServiceWorkerRegistration() {
 
     if (!serviceWorkerRegistrationPromise) {
         serviceWorkerRegistrationPromise = navigator.serviceWorker
-            .register("/service-worker.js")
-            .then(() => navigator.serviceWorker.ready);
+            .register(
+                "/service-worker.js",
+                { updateViaCache: "none" }
+            )
+            .then(registration => {
+                registration.update().catch(() => null);
+                return navigator.serviceWorker.ready;
+            });
     }
 
     return serviceWorkerRegistrationPromise;

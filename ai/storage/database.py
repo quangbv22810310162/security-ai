@@ -29,6 +29,7 @@ alerts_table = Table(
     Column("camera_id", String(64), nullable=False, default="camera-01"),
     Column("tracker_id", Integer),
     Column("object_type", String(64)),
+    Column("event_type", String(64), nullable=False, default="unknown"),
     Column("risk_level", String(32)),
     Column("score", Float),
     Column("reason", Text),
@@ -43,7 +44,10 @@ alerts_table = Table(
     Column("reviewed_by_user_id", Integer),
     Column("reviewed_by_username", String(64)),
     Column("reviewed_at", Float),
-    Column("review_note", Text)
+    Column("review_note", Text),
+    Column("clip_path", Text),
+    Column("clip_started_at", Float),
+    Column("clip_ended_at", Float)
 )
 
 incident_reports_table = Table(
@@ -130,6 +134,16 @@ camera_zones_table = Table(
     Column("is_active", Boolean, nullable=False, default=True),
     Column("created_by_user_id", Integer),
     Column("created_by_username", String(64)),
+    Column("updated_at", Float, nullable=False)
+)
+
+camera_calibrations_table = Table(
+    "camera_calibrations",
+    metadata,
+    Column("camera_id", String(64), primary_key=True),
+    Column("thresholds_json", Text, nullable=False, default="{}"),
+    Column("updated_by_user_id", Integer),
+    Column("updated_by_username", String(64)),
     Column("updated_at", Float, nullable=False)
 )
 
@@ -239,6 +253,7 @@ class Database:
         self.user_camera_access = user_camera_access_table
         self.audit_logs = audit_logs_table
         self.camera_zones = camera_zones_table
+        self.camera_calibrations = camera_calibrations_table
         self.notification_subscriptions = (
             notification_subscriptions_table
         )
@@ -272,13 +287,19 @@ class Database:
                     )
 
                 additions = {
+                    "event_type": (
+                        "VARCHAR(64) DEFAULT 'unknown'"
+                    ),
                     "review_status": (
                         "VARCHAR(32) DEFAULT 'new'"
                     ),
                     "reviewed_by_user_id": "INTEGER",
                     "reviewed_by_username": "VARCHAR(64)",
                     "reviewed_at": "FLOAT",
-                    "review_note": "TEXT"
+                    "review_note": "TEXT",
+                    "clip_path": "TEXT",
+                    "clip_started_at": "FLOAT",
+                    "clip_ended_at": "FLOAT"
                 }
 
                 for column_name, column_type in additions.items():

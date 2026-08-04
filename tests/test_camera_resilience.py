@@ -24,6 +24,7 @@ class CameraResilienceTests(unittest.TestCase):
                 AppSettings.CAMERA_RECONNECT_MAX_SECONDS
             ),
             "CAMERA_RTSP_TRANSPORT": AppSettings.CAMERA_RTSP_TRANSPORT,
+            "CAMERA_BUFFER_SIZE": AppSettings.CAMERA_BUFFER_SIZE,
             "CAMERA_USE_FFMPEG": AppSettings.CAMERA_USE_FFMPEG,
             "CAMERA_WEBCAM_BACKEND": AppSettings.CAMERA_WEBCAM_BACKEND
         }
@@ -31,6 +32,7 @@ class CameraResilienceTests(unittest.TestCase):
         AppSettings.CAMERA_RECONNECT_SECONDS = 0.01
         AppSettings.CAMERA_RECONNECT_MAX_SECONDS = 0.04
         AppSettings.CAMERA_RTSP_TRANSPORT = "tcp"
+        AppSettings.CAMERA_BUFFER_SIZE = 1
         AppSettings.CAMERA_USE_FFMPEG = False
         AppSettings.CAMERA_WEBCAM_BACKEND = "any"
 
@@ -108,6 +110,24 @@ class CameraResilienceTests(unittest.TestCase):
             "rtsp://192.168.1.10:554/stream1"
         )
         self.assertNotIn("secret", status["last_error"])
+        self.assertEqual(status["buffer_size"], 1)
+
+    def test_network_capture_requests_single_frame_buffer(self):
+        capture = _FakeCapture([], opened=True)
+
+        with patch.object(
+            Camera,
+            "_create_capture",
+            return_value=capture
+        ):
+            Camera(
+                source="rtsp://admin:secret@192.168.1.10:554/stream1"
+            )
+
+        self.assertIn(
+            (cv2.CAP_PROP_BUFFERSIZE, 1),
+            capture.set_calls
+        )
 
     def test_invalid_rtsp_transport_is_rejected(self):
         AppSettings.CAMERA_RTSP_TRANSPORT = "invalid"
@@ -157,6 +177,7 @@ class _FakeCapture:
         self.frames = [frame.copy() for frame in frames]
         self.opened = opened
         self.index = 0
+        self.set_calls = []
 
     def isOpened(self):
         return self.opened
@@ -170,6 +191,7 @@ class _FakeCapture:
         return True, frame
 
     def set(self, property_id, value):
+        self.set_calls.append((property_id, value))
         self.index = 0
         return True
 
